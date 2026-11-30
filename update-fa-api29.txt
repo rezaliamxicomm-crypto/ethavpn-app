@@ -1,0 +1,6 @@
+The update screen in 'fa', the VPN down; Android API 29
+   title 'به‌روزرسانی اسکای‌ری'
+   text 'اسکای‌ری باید به‌روز شود. ابتدا متصل شوید؛ به‌روزرسانی از راه همین اتصال دریافت می‌شود.'
+   Connect button [777,1054][969,1198]: 'اتصال'
+   Update button [111,1054][356,1198]: 'به‌روزرسانی'
+RESULT: the update screen offers Connect while the VPN is down
