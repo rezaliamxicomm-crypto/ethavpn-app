@@ -1,0 +1,6 @@
+The update screen in 'en', the VPN down; Android API 36
+   title 'Update SkyRay'
+   text 'SkyRay needs an update. Connect first: the update is downloaded through the connection.'
+   Connect button [106,1287][321,1422]: 'Connect'
+   Update button [780,1287][974,1422]: 'Update'
+RESULT: the update screen offers Connect while the VPN is down
