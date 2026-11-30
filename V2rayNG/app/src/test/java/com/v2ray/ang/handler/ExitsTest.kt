@@ -79,4 +79,17 @@ class ExitsTest {
         val l = Exits.parse("de|Germany|DE|OK|x|203.0.113.3;us|United States|US|ok|90|203.0.113.21;")
         assertEquals(listOf("de", "us"), l.map { it.code }); assertEquals("ok", l[0].state); assertEquals(0, l[0].rtt); assertEquals(false, l[0].routed); assertEquals(true, l[1].routed)
     }
+
+    @Test
+    fun theUpdateScreenOffersConnectOnlyOnceTheVpnHasBeenDownAMoment() {
+        // not known yet (the first frames after the app opens), or running: never
+        assertEquals(false, Exits.updateOffersConnect(running = false, downSinceMs = 0L, nowMs = 50_000L))
+        assertEquals(false, Exits.updateOffersConnect(running = true, downSinceMs = 0L, nowMs = 50_000L))
+        assertEquals(false, Exits.updateOffersConnect(running = true, downSinceMs = 10_000L, nowMs = 50_000L))
+        // down for half a second — a restart of the core looks like this — no; down for two seconds, yes
+        assertEquals(false, Exits.updateOffersConnect(running = false, downSinceMs = 49_500L, nowMs = 50_000L))
+        assertEquals(false, Exits.updateOffersConnect(running = false, downSinceMs = 48_001L, nowMs = 50_000L))
+        assertEquals(true, Exits.updateOffersConnect(running = false, downSinceMs = 48_000L, nowMs = 50_000L))
+        assertEquals(true, Exits.updateOffersConnect(running = false, downSinceMs = 1L, nowMs = 50_000L))
+    }
 }

@@ -79,7 +79,6 @@ class HomeActivity : HelperBaseActivity() {
     companion object {
         const val EXTRA_LINK = "etha_link"
         private const val CONNECT_GUARD_MS = 25_000L
-        private const val UPDATE_OFFLINE_AFTER_MS = 2_000L   // the update screen offers Connect once the VPN has been down this long
         private const val RING_DP = 204f                // the disc's box as designed (activity_home.xml)
         private const val RING_MIN_DP = 132f            // …and the least it is made on a screen too short for the page (the disc itself then 97 dp)
     }
@@ -901,11 +900,12 @@ class HomeActivity : HelperBaseActivity() {
         // Connect is offered only once the VPN has been down for a moment. The first frames after the app opens and every restart
         // of the core read "not running" too, and a start sent into a core that runs takes the VPN down (the service builds its
         // interface again, finds the core running and stops everything). Until then the screen is the one of before.
-        val downFor = if (running || downSince == 0L) 0L else SystemClock.elapsedRealtime() - downSince
-        val offline = !running && downSince != 0L && downFor >= UPDATE_OFFLINE_AFTER_MS
+        val now = SystemClock.elapsedRealtime()
+        val offline = Exits.updateOffersConnect(running, downSince, now)
         if (!running && !offline && !updateRecheck) {
             updateRecheck = true
-            binding.root.postDelayed({ updateRecheck = false; maybeShowUpdate() }, maxOf(50L, UPDATE_OFFLINE_AFTER_MS - downFor + 50L))
+            val downFor = if (downSince == 0L) 0L else now - downSince
+            binding.root.postDelayed({ updateRecheck = false; maybeShowUpdate() }, maxOf(50L, Exits.UPDATE_CONNECT_AFTER_MS - downFor + 50L))
         }
         updateDialog?.takeIf { it.isShowing }?.let { updateForm(it, offline); return }
         val dialog = AlertDialog.Builder(this)

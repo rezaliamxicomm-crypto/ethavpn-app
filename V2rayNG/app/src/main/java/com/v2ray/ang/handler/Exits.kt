@@ -127,6 +127,15 @@ object Exits {
         return !play && Regex("^\\d+\\.\\d+\\.\\d+$").matches(direct) && isBelow(BuildConfig.VERSION_NAME, direct)
     }
 
+    /** The update screen offers Connect only once the VPN has been known not to run for this long (3.1.1). */
+    const val UPDATE_CONNECT_AFTER_MS = 2_000L
+
+    /** Pure: whether the update screen offers Connect beside Update. [downSinceMs]: since when the VPN is known not to run, 0
+     *  while it runs or is not known yet. The first frames after the app opens and every restart of the core read "not
+     *  running" too, and a start sent into a core that runs takes the VPN down — so "down" has to have lasted. */
+    fun updateOffersConnect(running: Boolean, downSinceMs: Long, nowMs: Long): Boolean =
+        !running && downSinceMs != 0L && nowMs - downSinceMs >= UPDATE_CONNECT_AFTER_MS
+
     /** The update screen is due: the box's lowest Android version is above this build (X-Etha-App-Min). */
     fun updateDue(): Boolean = minVersion(MmkvManager.decodeSettingsString(AppConfig.PREF_ETHA_APP_MIN))?.let { isBelow(BuildConfig.VERSION_NAME, it) } ?: false
 }
