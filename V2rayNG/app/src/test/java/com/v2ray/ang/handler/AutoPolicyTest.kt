@@ -61,9 +61,9 @@ class AutoPolicyTest {
 
     @Test
     fun aStallIsBytesThatHaveWaitedTheWholeWindowForAnAnswer() {
-        // stallSec is 4; 3 kB take the phone a fifth of a second more to send at the slowest uplink reckoned with
-        assertFalse(stalled(listOf(quiet) + times(5, waiting)))          // four seconds: not quite
-        assertTrue(stalled(listOf(quiet) + times(6, waiting)))
+        // stallSec is 4; what 3 kB need to leave the phone is less than the sampling's own second, and is not charged
+        assertFalse(stalled(listOf(quiet) + times(4, waiting)))          // three seconds: not yet
+        assertTrue(stalled(listOf(quiet) + times(5, waiting)))
         assertFalse(stalled(listOf(quiet) + times(5, waiting) + Triple(8000L, 9001L, 8000L)))   // one byte back and the waiting is over
         assertFalse(stalled(listOf(quiet) + times(12, Triple(6500L, 9000L, 5000L))))            // too little waiting, however long
         assertFalse(stalled(listOf(waiting))); assertFalse(p.stalled(emptyList(), 1_000_000L))
@@ -75,8 +75,8 @@ class AutoPolicyTest {
         // the first byte back, read "6000 up and none down over the window"
         val burst = Triple(11000L, 9000L, 5000L)
         assertFalse(stalled(times(5, quiet) + burst))
-        assertFalse(stalled(times(5, quiet) + times(5, burst)))
-        assertTrue(stalled(times(5, quiet) + times(6, burst)))           // …only when the burst itself has waited the window
+        assertFalse(stalled(times(5, quiet) + times(4, burst)))
+        assertTrue(stalled(times(5, quiet) + times(5, burst)))           // …only when the burst itself has waited the window
     }
 
     @Test
@@ -86,8 +86,8 @@ class AutoPolicyTest {
         val before = Triple(5000L, 9000L, 4800L)          // 200 bytes waiting: an answer still on its way
         val cut = Triple(8200L, 9300L, 5000L)             // the last 300 bytes back, then 3200 sent after them
         assertEquals(3200L, run(listOf(before, cut)).last().waiting)
-        assertFalse(stalled(listOf(before) + times(5, cut)))
-        assertTrue(stalled(listOf(before) + times(6, cut)))
+        assertFalse(stalled(listOf(before) + times(4, cut)))
+        assertTrue(stalled(listOf(before) + times(5, cut)))
     }
 
     @Test
@@ -97,11 +97,11 @@ class AutoPolicyTest {
         val photo = Triple(5000L + 307_200L, 9000L, 5000L)
         assertFalse(stalled(listOf(quiet) + times(7, photo)))                                            // the rule of the round before alarmed here
         assertFalse(stalled(listOf(quiet) + times(7, photo) + times(30, Triple(312_200L, 9600L, 312_200L))))   // answered at seven seconds: nothing
-        assertFalse(stalled(listOf(quiet) + times(23, photo)))                                           // 4 s and the 18.75 s its bytes need at 128 kbit/s
-        assertTrue(stalled(listOf(quiet) + times(24, photo)))                                            // …a line that has died is found then
+        assertFalse(stalled(listOf(quiet) + times(22, photo)))                                           // 4 s and the 18.75 s its bytes need at 128 kbit/s, less the tick
+        assertTrue(stalled(listOf(quiet) + times(23, photo)))                                            // …a line that has died is found then
         // 400 kB taken at once, then nothing leaves and nothing comes
         val stuck = Triple(405_000L, 9000L, 5000L)
-        assertFalse(stalled(listOf(quiet) + times(29, stuck))); assertTrue(stalled(listOf(quiet) + times(30, stuck)))
+        assertFalse(stalled(listOf(quiet) + times(28, stuck))); assertTrue(stalled(listOf(quiet) + times(29, stuck)))
     }
 
     @Test
@@ -110,9 +110,9 @@ class AutoPolicyTest {
         // every further hand-over is the line taking bytes
         val flying = List(61) { Triple(5000L + 60_000L * it, 9000L, 5000L) }
         for (n in 2..61) assertFalse("at $n samples", stalled(flying.take(n)))
-        // …then nothing more leaves and nothing comes: the buffers' two megabytes get their 128 s, and four more
-        assertFalse(stalled(flying + times(131, flying.last())))
-        assertTrue(stalled(flying + times(133, flying.last())))
+        // …then nothing more leaves and nothing comes: the buffers' two megabytes get their 128 s less the tick, and four more
+        assertFalse(stalled(flying + times(130, flying.last())))
+        assertTrue(stalled(flying + times(131, flying.last())))
         // answers on the way (a window update every fourth second) clear the waiting, not the buffers: what was handed over
         // in the last ten seconds still counts as held
         var up = 5000L; var down = 9000L; var answered = 5000L
@@ -122,24 +122,24 @@ class AutoPolicyTest {
 
     @Test
     fun retriesDoNotHideADeadLine() {
-        // knocks of 1 kB a second, nothing back: 2 kB wait from the third sample on
+        // knocks of 1 kB a second, nothing back: 2 kB (2,048 B) wait from the fourth sample on
         val knocks = List(12) { Triple(5000L + 1000L * it, 9000L, 5000L) }
-        assertFalse(stalled(knocks.take(8))); assertTrue(stalled(knocks.take(9)))
+        assertFalse(stalled(knocks.take(7))); assertTrue(stalled(knocks.take(8)))
         // a storm of 6 kB a second, which read as an upload to the rule of the round before for as long as it lasted
         val storm = List(40) { Triple(5000L + 6000L * it, 9000L, 5000L) }
-        assertFalse(stalled(storm.take(8))); assertTrue(stalled(storm.take(9)))
+        assertFalse(stalled(storm.take(7))); assertTrue(stalled(storm.take(8)))
     }
 
     @Test
     fun aCutAfterAnAnsweredPhotoIsFoundAsSoon() {
         // the photo handed over and answered; twelve seconds after it went, 3 kB that the line never answers
         val rows = listOf(quiet) + times(6, Triple(312_200L, 9000L, 5000L)) + times(6, Triple(312_200L, 9600L, 312_200L)) + times(8, Triple(315_200L, 9600L, 312_200L))
-        assertFalse(stalled(rows.take(18))); assertTrue(stalled(rows.take(19)))      // the requests are the fourteenth sample
+        assertFalse(stalled(rows.take(17))); assertTrue(stalled(rows.take(18)))      // the requests are the fourteenth sample
     }
 
     @Test
     fun theBoxCanQuietTheDetectorOfThisVersion() {
-        val rows = listOf(quiet) + times(6, waiting)
+        val rows = listOf(quiet) + times(5, waiting)
         assertEquals(1, AutoPolicy.DEFAULT.stallOn)
         assertTrue(stalled(rows, AutoPolicy.DEFAULT))
         assertFalse(stalled(rows, AutoPolicy.parse("stallon=0")))
@@ -147,8 +147,28 @@ class AutoPolicyTest {
         assertEquals(1, AutoPolicy.parse("stallon=9").stallOn); assertEquals(0, AutoPolicy.parse("stallon=-4").stallOn)
         assertEquals(1, AutoPolicy.parse("stallon=x").stallOn)
         assertFalse(stalled(rows, AutoPolicy.parse("stall=10")))         // the window follows the header's `stall`, as before
-        assertTrue(stalled(listOf(quiet) + times(5, waiting), AutoPolicy.parse("stall=3")))
-        assertFalse(stalled(listOf(quiet) + times(4, waiting), AutoPolicy.parse("stall=3")))
+        assertTrue(stalled(listOf(quiet) + times(4, waiting), AutoPolicy.parse("stall=3")))
+        assertFalse(stalled(listOf(quiet) + times(3, waiting), AutoPolicy.parse("stall=3")))
+    }
+
+    @Test
+    fun theBoxCanMoveTheSlowestUplinkReckonedWith() {
+        // a 300 kB photo handed to a line that has died: found after 4 s and the time its bytes would need
+        val photo = Triple(5000L + 307_200L, 9000L, 5000L)
+        assertEquals(16, AutoPolicy.DEFAULT.stallRateKb)
+        assertFalse(stalled(listOf(quiet) + times(22, photo))); assertTrue(stalled(listOf(quiet) + times(23, photo)))            // 18.75 s at 16 kB/s
+        val faster = AutoPolicy.parse("stallrate=32")                                                                             // 9.4 s at 32 kB/s
+        assertFalse(stalled(listOf(quiet) + times(13, photo), faster)); assertTrue(stalled(listOf(quiet) + times(14, photo), faster))
+        val slower = AutoPolicy.parse("stallrate=8")                                                                              // 37.5 s at 8 kB/s
+        assertFalse(stalled(listOf(quiet) + times(41, photo), slower)); assertTrue(stalled(listOf(quiet) + times(42, photo), slower))
+        // …and whatever the box says, what the phone holds never gets more than three minutes: two megabytes at 4 kB/s would be nine
+        val twoMb = Triple(5000L + 2L * 1024 * 1024, 9000L, 5000L)
+        val slowest = AutoPolicy.parse("stallrate=4")
+        assertFalse(stalled(listOf(quiet) + times(184, twoMb), slowest)); assertTrue(stalled(listOf(quiet) + times(185, twoMb), slowest))
+        // the engine keeps enough samples for the longest wait there can be: the longest `stall`, the ceiling, the look-back
+        assertTrue(AutoPolicy.STALL_SAMPLES >= 60 + AutoPolicy.STALL_DRAIN_MAX_MS / 1000 + AutoPolicy.STALL_LATELY_MS / 1000 + 2)
+        assertEquals(4, AutoPolicy.parse("stallrate=1").stallRateKb); assertEquals(1024, AutoPolicy.parse("stallrate=99999").stallRateKb)
+        assertEquals(16, AutoPolicy.parse("stallrate=x").stallRateKb)
     }
 
     @Test

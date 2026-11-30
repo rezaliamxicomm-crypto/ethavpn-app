@@ -8,7 +8,7 @@ import com.v2ray.ang.AppConfig
  * never in bursts, and holds the balancer to the best, so a change of line moves new connections only and cuts nothing
  * that is open. The numbers here are the policy's defaults; the service's header X-Etha-Auto ("round=180,failed=900,
  * idle=600,margin=15,floor=25,stall=4,timeout=5,conc=8,fresh=600,search=60,sfetch=300,pace=1,cur=30,jitter=10,dwell=90,
- * persist=2,cap=7200,warm=20,fover=1500,pull=128,pullcap=6,pullwin=15,stallon=1") replaces any of them on the next fetch, so they change without a release.
+ * persist=2,cap=7200,warm=20,fover=1500,pull=128,pullcap=6,pullwin=15,stallon=1,stallrate=16") replaces any of them on the next fetch, so they change without a release.
  */
 data class AutoPolicy(
     /** every line measured once in this long, one probe at a time (the trickle), while the radio is warm or the app on screen */
@@ -59,6 +59,10 @@ data class AutoPolicy(
     /** the stall detector (3.1.1): 1 on, 0 never fires. A key older versions do not know: the box can quiet this version's
      *  detector — the first to read the tunnel's own payload — without a release and without touching theirs. */
     val stallOn: Int = 1,
+    /** the slowest uplink the stall detector reckons with, kB a second (3.1.1): what the phone still holds gets this long to
+     *  leave before its silence counts — 16 is 128 kbit/s. Lower: fewer alarms on slow uplinks, a dead line that was handed
+     *  much is found later; higher: the other way. Nobody has measured the fleet's uplinks: the box can move it. */
+    val stallRateKb: Int = 16,
 ) {
     val roundMs: Long get() = roundSec * 1000L
     val idleMs: Long get() = idleSec * 1000L
@@ -124,11 +128,12 @@ data class AutoPolicy(
      *  - hand-over that goes on although more than the buffers can hold (STALL_BUFFER_BYTES) is already held is the line taking
      *    bytes: what waited before it has left the phone, and the run begins again there;
      *  - the first sample of the run with STALL_MIN_UP_BYTES waiting has had stallSec plus the time the phone needs to send what
-     *    it holds NOW at the slowest uplink reckoned with (STALL_DRAIN_BPS), the buffers' size at most: then it is a stall.
+     *    it holds NOW at the slowest uplink reckoned with (stallRateKb), the buffers' size at most: then it is a stall.
      *
      * So: requests that go unanswered after a quiet spell — a line cut mid-flow, new connections that never come up — are a
      * stall stallSec and a fraction later; a photo or an upload gets the time its bytes need to leave; a burst after a quiet
-     * spell is none (its bytes have not waited); a storm of retries does not hide a dead line (what waits only grows). What it
+     * spell is none (its bytes have not waited); retries slower than that uplink do not hide a dead line (what waits only grows;
+     * unanswered bytes handed over faster than it, or megabytes sent again and again, put the verdict off — the probes find it). What it
      * cannot tell: a far end that takes longer than that to answer while nothing else comes back; an upload on an uplink
      * slower than the one reckoned with; a download cut while nothing is sent. Never with the box's `stallon` 0.
      *
@@ -154,7 +159,8 @@ data class AutoPolicy(
         var first = start
         for (j in start + 1..last) if (samples[j].up - samples[j - 1].up >= STALL_FLOW_BYTES && held(j - 1) >= STALL_BUFFER_BYTES) first = j
         val waitingSince = (first..last).firstOrNull { samples[it].waiting >= STALL_MIN_UP_BYTES } ?: return false
-        val drainMs = minOf(held(last), STALL_BUFFER_BYTES) * 1000L / STALL_DRAIN_BPS
+        // …less the second the sampling itself costs (3 kB of requests are not made to wait a tick longer), three minutes at most
+        val drainMs = (minOf(held(last), STALL_BUFFER_BYTES) * 1000L / (stallRateKb * 1024L) - STALL_TICK_MS).coerceIn(0L, STALL_DRAIN_MAX_MS)
         return nowMs - samples[waitingSince].atMs >= stallSec * 1000L + drainMs
     }
 
@@ -162,8 +168,10 @@ data class AutoPolicy(
         const val STALL_MIN_UP_BYTES = 2048L
         const val STALL_FLOW_BYTES = 2048L                 // a hand-over of this much between two samples, with the buffers already full, is the line taking bytes
         const val STALL_BUFFER_BYTES = 2L * 1024 * 1024    // what the phone's own buffers between the core and the air are reckoned to hold at most
-        const val STALL_DRAIN_BPS = 16L * 1024             // the slowest uplink reckoned with, bytes a second (128 kbit/s)
         const val STALL_LATELY_MS = 10_000L                // what was handed over this lately may still be in those buffers, answered or not
+        const val STALL_TICK_MS = 1_000L                   // the sampling's own second, not charged twice
+        const val STALL_DRAIN_MAX_MS = 180_000L            // the wait for what the phone holds is never longer than this, whatever the box's `stallrate`
+        const val STALL_SAMPLES = 256                      // what the engine keeps: the longest `stall` (60 s), the longest wait, the look-back — held to that by a test
         val DEFAULT = AutoPolicy()
 
         /**
@@ -201,6 +209,7 @@ data class AutoPolicy(
                     "pullcap" -> p = p.copy(pullCapPerHour = v.coerceIn(0, 60))
                     "pullwin" -> p = p.copy(pullWinSec = v.coerceIn(5, 60))
                     "stallon" -> p = p.copy(stallOn = v.coerceIn(0, 1))
+                    "stallrate" -> p = p.copy(stallRateKb = v.coerceIn(4, 1024))
                 }
             }
             return p
