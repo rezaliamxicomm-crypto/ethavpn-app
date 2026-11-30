@@ -1,0 +1,7 @@
+   when the activity came up: Connect not offered yet
+The update screen in 'fa', the VPN down; Android API 36
+   title 'به‌روزرسانی اسکای‌ری'
+   text 'اسکای‌ری باید به‌روز شود. ابتدا متصل شوید؛ به‌روزرسانی از راه همین اتصال دریافت می‌شود.'
+   Connect button [794,1321][974,1456]: 'اتصال'
+   Update button [106,1321][335,1456]: 'به‌روزرسانی'
+RESULT: the update screen offers Connect while the VPN is down
