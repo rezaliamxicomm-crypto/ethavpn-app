@@ -86,10 +86,10 @@ class ExitsTest {
         assertEquals(false, Exits.updateOffersConnect(running = false, downSinceMs = 0L, nowMs = 50_000L))
         assertEquals(false, Exits.updateOffersConnect(running = true, downSinceMs = 0L, nowMs = 50_000L))
         assertEquals(false, Exits.updateOffersConnect(running = true, downSinceMs = 10_000L, nowMs = 50_000L))
-        // down for half a second — a restart of the core looks like this — no; down for two seconds, yes
+        // down for half a second, or two — a restart of the core looks like this — no; down for three seconds, yes
         assertEquals(false, Exits.updateOffersConnect(running = false, downSinceMs = 49_500L, nowMs = 50_000L))
-        assertEquals(false, Exits.updateOffersConnect(running = false, downSinceMs = 48_001L, nowMs = 50_000L))
-        assertEquals(true, Exits.updateOffersConnect(running = false, downSinceMs = 48_000L, nowMs = 50_000L))
+        assertEquals(false, Exits.updateOffersConnect(running = false, downSinceMs = 47_001L, nowMs = 50_000L))
+        assertEquals(true, Exits.updateOffersConnect(running = false, downSinceMs = 47_000L, nowMs = 50_000L))
         assertEquals(true, Exits.updateOffersConnect(running = false, downSinceMs = 1L, nowMs = 50_000L))
     }
 }

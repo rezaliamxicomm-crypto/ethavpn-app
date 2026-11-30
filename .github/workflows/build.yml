@@ -125,9 +125,10 @@ jobs:
         gomobile init
         go mod tidy
         # Auto's core side, vetted and tested against this very core before it is bound in
-        gofmt -l libv2ray_auto.go libv2ray_auto_test.go | tee /dev/stderr | { ! grep -q .; }
-        go vet .
-        go test -count=1 -run 'TestMeasureOutbounds|TestSplitTags|TestTheCoresCounters' . 2>&1 | tee "$RUNNER_TEMP/go-core-test.log"
+        : > "$RUNNER_TEMP/go-core-test.log"   # kept for the failure report: gofmt's and vet's words, then the tests'
+        gofmt -l libv2ray_auto.go libv2ray_auto_test.go | sed 's/^/gofmt: not formatted: /' | tee -a "$RUNNER_TEMP/go-core-test.log" | { ! grep -q .; }
+        go vet . 2>&1 | sed 's/^/vet: /' | tee -a "$RUNNER_TEMP/go-core-test.log"
+        go test -count=1 -run 'TestMeasureOutbounds|TestSplitTags|TestTheCoresCounters' . 2>&1 | tee -a "$RUNNER_TEMP/go-core-test.log"
         mkdir -p ../V2rayNG/app/libs
         gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o ../V2rayNG/app/libs/libv2ray.aar ./
         unzip -l ../V2rayNG/app/libs/libv2ray.aar | grep -E 'classes.jar|libgojni.so|geoip.dat|geosite.dat'
@@ -188,7 +189,7 @@ jobs:
           fi
           if [ -f "$RUNNER_TEMP/go-core-test.log" ]; then
             echo; echo "### Go tests (autoctl, against the core that is bound in)"; echo '```'
-            grep -E "FAIL|panic:|\.go:[0-9]+|^ok|^--- |vet:" "$RUNNER_TEMP/go-core-test.log" | head -60
+            grep -E "FAIL|panic:|\.go:[0-9]+|^ok|^--- |^vet: |^gofmt: " "$RUNNER_TEMP/go-core-test.log" | head -60
             echo '```'
           fi
           if [ -f "$RUNNER_TEMP/unit-test.log" ]; then

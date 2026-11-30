@@ -150,6 +150,11 @@ class EthaAuto(
     @Volatile private var hint: Hint? = Hint.parse(MmkvManager.decodeSettingsString(AppConfig.PREF_ETHA_HINT))
     private val samples = ArrayDeque<AutoPolicy.StallSample>()    // the stall detector's: the tunnel's TCP payload counters, on the engine's own clock
     private var lastSampleAt = 0L; private var lastUp = 0L; private var lastDown = 0L   // the last reading of all traffic (under samples' lock): the clocks
+    // what the tunnel's TCP "sent" counter read when the engine last forgave what waited (under samples' lock): a verdict, a change
+    // of line, a search's end, a start. The tunnel forgets waiting bytes only when payload comes back; the engine must, or the
+    // same bytes raise the alarm again after every rest. -1: the next reading is the mark.
+    private var stallFloor = -1L
+    private var lastTcpUp = 0L
     private val rateSamples = ArrayDeque<Pair<Long, Long>>()      // monotonic time, bytes down (the rate window)
     @Volatile private var passRateKbps = 0L
     @Volatile private var lastTrafficAt = mono()
@@ -330,7 +335,8 @@ class EthaAuto(
         } else {
             health.forgive()
         }
-        synchronized(samples) { samples.clear(); rateSamples.clear(); lastSampleAt = 0L }
+        synchronized(samples) { samples.clear(); rateSamples.clear(); lastSampleAt = 0L; stallFloor = -1L }
+        stallQuietUntil = maxOf(stallQuietUntil, mono() + STALL_AFTER_SWITCH_MS)   // …and what the apps send in its first seconds is no measure
         synchronized(recentCurrent) { recentCurrent.clear() }      // the chip's recent readings were the old network's (2.1.3)
         decision.firstSwitchDone = false
         val before = schedule.lastNetworkAt
@@ -367,18 +373,20 @@ class EthaAuto(
             }
         }
         // the stall detector: on the tunnel's TCP payload counters alone (no samples without them), judged at the newest sample's
-        // own time — a tick that waited for a measurement must not judge a shorter window — and once more by the policy the last
-        // fetch brought, so that the box's `stallon` 0 (or a longer `stall`) reaches a tunnel that stays up
-        val stalled = !searching && now >= stallQuietUntil && synchronized(samples) {
-            val judged = samples.toList()
-            val at = judged.lastOrNull()?.atMs ?: 0L
-            policy.stalled(judged, at) && AutoPolicy.current().stalled(judged, at)
-        }
-        if (stalled) {
-            stallQuietUntil = now + STALL_PROBE_GAP_MS
-            LogUtil.w(AppConfig.TAG, "Auto: bytes out and none back for ${policy.stallSec} s on ${nameOf(current)}")
-            failoverLocked("stall")
-            return
+        // own time — a tick that waited for a measurement must not judge a shorter window
+        if (!searching && now >= stallQuietUntil && synchronized(samples) { samples.toList().let { it.isNotEmpty() && policy.stalled(it, it.last().atMs) } }) {
+            // …and once more by the policy the last fetch brought, so that the box's word reaches a tunnel that stays up: `stallon` 0
+            // rests the detector a minute (the stored policy is not read every second), a longer `stall` is simply waited out
+            val live = AutoPolicy.current()
+            if (live.stallOn <= 0) {
+                stallQuietUntil = now + STALL_FALSE_ALARM_REST_MS
+            } else if (synchronized(samples) { samples.toList().let { it.isNotEmpty() && live.stalled(it, it.last().atMs) } }) {
+                forgiveStall()                    // what waited has been taken note of: whatever is found now, it is not judged again
+                stallQuietUntil = now + STALL_PROBE_GAP_MS
+                LogUtil.w(AppConfig.TAG, "Auto: bytes out and none back for ${live.stallSec} s on ${nameOf(current)}")
+                failoverLocked("stall")
+                return
+            }
         }
         val warm = now - lastTrafficAt < policy.warmMs
         // a search's calls: paced by their outcome; after the first ten minutes only while the phone is in use (something came back
@@ -391,7 +399,9 @@ class EthaAuto(
         val watched = now - watchedAt < WATCHED_FOR_MS
         val wallSec = System.currentTimeMillis() / 1000
         val due: (String) -> Boolean = { guid -> health.due(labels.getValue(guid), wallSec) }
-        when (val action = schedule.action(now, warm, watched, searching, current, due)) {
+        // a search's steps, like its calls, ask whether anything came back lately; the trickle of a line that answers asks whether
+        // anything moved (the radio is up anyway)
+        when (val action = schedule.action(now, if (searching) now - lastBackAt < policy.warmMs else warm, watched, searching, current, due)) {
             is AutoSchedule.Action.Probe -> if (searching) searchStepLocked(action.ids) else probeLinesLocked(action.ids, due)
             AutoSchedule.Action.ProbeCurrent -> probeCurrentLocked()
             null -> {
@@ -414,12 +424,13 @@ class EthaAuto(
     private fun sampleTraffic(now: Long) {
         val up: Long                           // everything the phone's apps sent and got back: the clocks, the rate
         val down: Long
-        var tcp: AutoPolicy.StallSample? = null   // of it, TCP alone — the stall detector's; none without the tunnel's counters
+        val tcp: LongArray?                    // of it, TCP alone — sent, back, and "sent" as it stood at the last byte back: the stall detector's
         if (hevTun) {
             val payload = TProxyService.payload() ?: return
             up = payload[0] + payload[2]; down = payload[1] + payload[3]
-            tcp = AutoPolicy.StallSample(now, payload[0], payload[1], payload[4])
+            tcp = longArrayOf(payload[0], payload[1], payload[4])
         } else {
+            tcp = null
             val parts = try { controller.inboundTraffic(inboundTag).split(',') } catch (_: Exception) { return }
             up = parts.getOrNull(0)?.toLongOrNull() ?: return
             down = parts.getOrNull(1)?.toLongOrNull() ?: return
@@ -429,13 +440,17 @@ class EthaAuto(
             // a tick that came late (the phone dozed, the loop slept, a measurement held it) or counters begun again (another
             // tunnel): nothing is read across it — no stall, no rate. The engine's own clock: the wall clock can be set.
             if (!first && (now - lastSampleAt > SAMPLE_GAP_MS || up < lastUp || down < lastDown)) {
-                samples.clear(); rateSamples.clear()
+                samples.clear(); rateSamples.clear(); stallFloor = -1L
             }
             if (!first && (up != lastUp || down != lastDown)) lastTrafficAt = now
             if (!first && down != lastDown) lastBackAt = now
             lastSampleAt = now; lastUp = up; lastDown = down
-            tcp?.let { samples.addLast(it) }
-            while (samples.size > SAMPLES_KEPT) samples.removeFirst()
+            if (tcp != null) {
+                if (stallFloor < 0 || tcp[0] < stallFloor) stallFloor = tcp[0]      // a start, a gap, a new tunnel: what waited before is not this engine's to judge
+                lastTcpUp = tcp[0]
+                samples.addLast(AutoPolicy.StallSample(now, tcp[0], tcp[1], maxOf(tcp[2], stallFloor)))
+            }
+            while (samples.size > STALL_SAMPLES_KEPT) samples.removeFirst()
             rateSamples.addLast(now to down)
             while (rateSamples.isNotEmpty() && now - rateSamples.first().first > RATE_WINDOW_MS + TICK_MS) rateSamples.removeFirst()
             val base = rateSamples.firstOrNull { now - it.first >= RATE_WINDOW_MS } ?: rateSamples.first()
@@ -445,6 +460,20 @@ class EthaAuto(
                     val kbps = bytes * 8 * 1000 / (now - base.first) / 1000
                     if (kbps > passRateKbps) passRateKbps = kbps
                 }
+            }
+        }
+    }
+
+    /** What waits is forgiven (3.1.1): everything the apps have sent so far counts as answered, in the samples that are kept and
+     *  in every reading to come. The samples themselves stay — what was handed over lately may still sit in the phone's buffers,
+     *  and the rule reckons with that. Called where the engine has judged the line or taken another: the same bytes are not
+     *  judged twice. */
+    private fun forgiveStall() {
+        synchronized(samples) {
+            stallFloor = lastTcpUp
+            if (samples.isNotEmpty()) {
+                val kept = samples.map { it.copy(answered = it.up) }
+                samples.clear(); samples.addAll(kept)
             }
         }
     }
@@ -920,7 +949,8 @@ class EthaAuto(
         passRateKbps = 0
         // 3.1.1: what is open stays on the line that was left, and may go on asking it in vain: that is no stall of this one —
         // and the bytes of the last seconds were the old line's, not this one's rate
-        synchronized(samples) { samples.clear(); rateSamples.clear() }
+        forgiveStall()
+        synchronized(samples) { rateSamples.clear() }
         stallQuietUntil = maxOf(stallQuietUntil, mono() + STALL_AFTER_SWITCH_MS)
         synchronized(recentCurrent) { recentCurrent.clear() }
         if (MmkvManager.decodeServerConfig(guid) != null) MmkvManager.setSelectServer(guid)
@@ -1236,7 +1266,7 @@ class EthaAuto(
             if (due) searchFetch()
         } else {
             // 3.1.1: what the apps asked in vain while no line answered still waits; the line that answers again is not judged by it
-            synchronized(samples) { samples.clear() }
+            forgiveStall()
             stallQuietUntil = maxOf(stallQuietUntil, now + STALL_AFTER_SWITCH_MS)
             markSearching(false)
             confirmDue = false
@@ -1317,10 +1347,10 @@ class EthaAuto(
 
     companion object {
         private const val TICK_MS = 1_000L
-        private const val SAMPLES_KEPT = 32
         private const val STALL_PROBE_GAP_MS = 10_000L
         private const val STALL_AFTER_SWITCH_MS = 20_000L      // the detector rests this long after a change of line
         private const val SAMPLE_GAP_MS = 3_000L               // a tick this late was a sleeping or waiting loop: the samples begin again
+        private const val STALL_SAMPLES_KEPT = 200             // the rule looks back `stall` s (60 at most) and the 128 s two megabytes need at the slowest uplink
         private const val STALL_FALSE_ALARM_REST_MS = 60_000L
         private const val NETWORK_SETTLE_MS = 5_000L           // 15 s until 2.1.0; Connect itself no longer counts as a change
         private const val START_DELAY_MS = 2_000L              // the first probe after Connect waits for the tunnel to settle

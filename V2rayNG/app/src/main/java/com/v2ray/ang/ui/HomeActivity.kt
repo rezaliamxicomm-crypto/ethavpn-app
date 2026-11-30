@@ -561,11 +561,14 @@ class HomeActivity : HelperBaseActivity() {
     private fun guardConnecting() {
         lifecycleScope.launch {
             delay(CONNECT_GUARD_MS)
+            val wasRestarting = restarting
             restarting = false                      // whatever became of a restart, its time is over
             if (connecting) {
                 connecting = false
                 render()
                 maybeShowUpdate()
+            } else if (wasRestarting) {
+                maybeShowUpdate()                   // a restart that did not come up: the screen looks again (it held back while one was pending)
             }
         }
     }

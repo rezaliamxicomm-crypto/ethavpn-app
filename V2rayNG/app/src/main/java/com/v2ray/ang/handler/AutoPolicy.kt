@@ -105,19 +105,32 @@ data class AutoPolicy(
     /**
      * One reading of the tunnel's TCP payload counters (TProxyService.payload; the iPhone's HevTunnel.payload): [up], what the
      * phone's apps have sent, handed to the core; [down], what the core has handed back for them; [answered], what `up` read
-     * when payload last came back. [waiting] — what was sent since — is still without an answer.
+     * when payload last came back — or when the engine last forgave what waited (a verdict, a change of line, a search's end).
+     * [waiting] — what was sent since — is still without an answer.
      */
     data class StallSample(val atMs: Long, val up: Long, val down: Long, val answered: Long) {
         val waiting: Long get() = maxOf(0L, up - answered)
     }
 
     /**
-     * A stall (3.1.1): at least STALL_MIN_UP_BYTES have been waiting for an answer for stallSec, and not one byte has come back
-     * since. Over the samples (oldest first): the newest one at least stallSec old already had that much waiting, nothing came
-     * back between it and the newest — and it is no upload in flight: bytes that go on leaving second after second
-     * (STALL_FLOW_BYTES a sample) are being taken at the far end; onto a line that carries nothing the core's buffers fill in
-     * a moment and the flow stops. A line the network has cut mid-flow and new connections that never come up both read as a
-     * stall; a burst of requests after a quiet spell does not — its bytes have not waited. Never with the box's `stallon` 0.
+     * A stall (3.1.1): bytes have waited for an answer for stallSec — and for as long again as the phone itself may need to send
+     * them — and not one byte has come back. Over the samples (oldest first, a second apart):
+     *
+     *  - the run: the samples since anything last came back; nothing (much) waiting now is no stall;
+     *  - what the phone may still hold in its own buffers: what waits, or what was handed over in the last ten seconds (an answer
+     *    says the far end is there, not that the buffers are empty). The tunnel counts a byte when it hands it to the core, and
+     *    between the core and the air sit socket buffers that take a whole photo, or the first megabytes of an upload, in a
+     *    tenth of a second; the far end cannot answer what has not left the phone;
+     *  - hand-over that goes on although more than the buffers can hold (STALL_BUFFER_BYTES) is already held is the line taking
+     *    bytes: what waited before it has left the phone, and the run begins again there;
+     *  - the first sample of the run with STALL_MIN_UP_BYTES waiting has had stallSec plus the time the phone needs to send what
+     *    it holds NOW at the slowest uplink reckoned with (STALL_DRAIN_BPS), the buffers' size at most: then it is a stall.
+     *
+     * So: requests that go unanswered after a quiet spell — a line cut mid-flow, new connections that never come up — are a
+     * stall stallSec and a fraction later; a photo or an upload gets the time its bytes need to leave; a burst after a quiet
+     * spell is none (its bytes have not waited); a storm of retries does not hide a dead line (what waits only grows). What it
+     * cannot tell: a far end that takes longer than that to answer while nothing else comes back; an upload on an uplink
+     * slower than the one reckoned with; a download cut while nothing is sent. Never with the box's `stallon` 0.
      *
      * Until 3.1.0 the rule compared two samples stallSec apart — "bytes up and none down between them", whenever in that
      * window the bytes had left — and read counters that are no word of a line. The core's inbound counters (Android): the
@@ -128,18 +141,29 @@ data class AutoPolicy(
      */
     fun stalled(samples: List<StallSample>, nowMs: Long): Boolean {
         if (stallOn <= 0 || samples.size < 2) return false
-        val at = samples.indexOfLast { it.atMs <= nowMs - stallSec * 1000L }
-        if (at < 0 || at == samples.lastIndex) return false
-        val base = samples[at]
-        if (samples.last().down != base.down) return false          // something has come back since
-        if (base.waiting < STALL_MIN_UP_BYTES) return false          // too little had been waiting that long
-        for (i in at until samples.lastIndex) if (samples[i + 1].up - samples[i].up < STALL_FLOW_BYTES) return true
-        return false                                                 // every sample since saw the bytes still leaving: an upload in flight
+        val last = samples.lastIndex
+        val newest = samples[last]
+        if (newest.waiting < STALL_MIN_UP_BYTES) return false
+        var start = last
+        while (start > 0 && samples[start - 1].down == newest.down) start--
+        fun held(i: Int): Long {
+            var k = i
+            while (k > 0 && samples[k - 1].atMs >= samples[i].atMs - STALL_LATELY_MS) k--
+            return maxOf(samples[i].waiting, samples[i].up - samples[maxOf(k - 1, 0)].up)
+        }
+        var first = start
+        for (j in start + 1..last) if (samples[j].up - samples[j - 1].up >= STALL_FLOW_BYTES && held(j - 1) >= STALL_BUFFER_BYTES) first = j
+        val waitingSince = (first..last).firstOrNull { samples[it].waiting >= STALL_MIN_UP_BYTES } ?: return false
+        val drainMs = minOf(held(last), STALL_BUFFER_BYTES) * 1000L / STALL_DRAIN_BPS
+        return nowMs - samples[waitingSince].atMs >= stallSec * 1000L + drainMs
     }
 
     companion object {
         const val STALL_MIN_UP_BYTES = 2048L
-        const val STALL_FLOW_BYTES = 2048L   // this much leaving between two samples, sample after sample: the far end is taking it (an upload of 16 kbit/s or more)
+        const val STALL_FLOW_BYTES = 2048L                 // a hand-over of this much between two samples, with the buffers already full, is the line taking bytes
+        const val STALL_BUFFER_BYTES = 2L * 1024 * 1024    // what the phone's own buffers between the core and the air are reckoned to hold at most
+        const val STALL_DRAIN_BPS = 16L * 1024             // the slowest uplink reckoned with, bytes a second (128 kbit/s)
+        const val STALL_LATELY_MS = 10_000L                // what was handed over this lately may still be in those buffers, answered or not
         val DEFAULT = AutoPolicy()
 
         /**
