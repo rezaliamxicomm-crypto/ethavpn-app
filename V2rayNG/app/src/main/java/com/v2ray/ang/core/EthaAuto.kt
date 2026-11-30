@@ -1,5 +1,6 @@
 package com.v2ray.ang.core
 
+import android.os.PowerManager
 import android.app.Service
 import android.content.Context
 import android.os.SystemClock
@@ -120,6 +121,7 @@ class EthaAuto(
     private val remarks = lines.associate { it.guid to (MmkvManager.decodeServerConfig(it.guid)?.remarks ?: it.guid) }
     private val labels = lines.associate { it.guid to (EthaReport.label(remarks[it.guid]) ?: remarks[it.guid] ?: it.guid) }
     private val byLabel = HashMap<String, String>().also { m -> for (l in lines) m.putIfAbsent(labels.getValue(l.guid), l.guid) }
+    @Volatile private var netGone = false                 // 3.1.1: the phone's own network is gone (onNetworkLost): said in every report until one is back
     private val inboundTag = if (SettingsManager.isVpnMode() && !SettingsManager.isUsingHevTun()) "tun" else "socks"
     private val servers = lines.associate { it.guid to MmkvManager.decodeServerConfig(it.guid)?.server }   // each line's address: the failover's backups come from other ranges (3.1.0)
 
@@ -279,7 +281,16 @@ class EthaAuto(
      * second event within a minute is the same.
      */
     fun onNetworkChanged(signature: String) {
+        netGone = false
         scope.launch { measuring.withLock { if (!stopped) networkChangedLocked(signature) } }
+    }
+
+    /** The phone's own network is gone (the VPN service's callback, 3.1.1). Nothing is decided on it — the engine goes on as it
+     *  does — but every report made until a network is back says so (`net=0`): the box could not tell a phone whose lines had
+     *  died from one that was in a lift, and both read as "no line answers". */
+    fun onNetworkLost() {
+        netGone = true
+        LogUtil.i(AppConfig.TAG, "Auto: the phone's own network is gone")
     }
 
     private fun networkChangedLocked(signature: String) {
@@ -1097,10 +1108,19 @@ class EthaAuto(
             colds = lines.mapNotNull { l -> colds[l.guid]?.takeIf { l.guid in probed && it > 0 }?.let { (remarks[l.guid] ?: "") to it } }.toMap(),
             pulls = pulled)
         if (header != null) {
-            MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINE_REPORT, header)
+            MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINE_REPORT, EthaReport.withPhone(header, !netGone, phoneState()))
             synchronized(probedSinceReport) { probedSinceReport.clear() }
             reportedPulls = pulled.size                           // the header is replaced at every pass end: the pulls stay until a fetch has carried one (fetchedLocked)
         }
+    }
+
+    /** The phone as it is when a report is made (3.1.1): the screen on or off, and whether the system is holding apps back —
+     *  the battery saver, or Doze. Read from the system; any trouble reading it says nothing ("" → the keys are left out). */
+    private fun phoneState(): String = try {
+        val pm = service.getSystemService(Context.POWER_SERVICE) as PowerManager
+        EthaReport.phoneState(pm.isInteractive, pm.isPowerSaveMode, pm.isDeviceIdleMode)
+    } catch (_: Exception) {
+        ""
     }
 
     /** The box's latest advice (the fetch while searching brings a fresh hint): the outage flag follows it. */

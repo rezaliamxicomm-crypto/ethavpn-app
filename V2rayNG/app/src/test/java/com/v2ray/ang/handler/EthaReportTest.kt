@@ -95,4 +95,16 @@ class EthaReportTest {
         assertEquals("", EthaReport.withVpn("", true))
         assertEquals("", EthaReport.withVpn("", false))
     }
+
+    @Test
+    fun theReportSaysWhatThePhoneWasLikeWhenItWasMade() {
+        val r = "v=1;t=1;trig=search;use=REALITY-relay-FRA9-443;sw=0;l=REALITY-relay-FRA9-443:-1"
+        assertEquals("$r;net=0;scr=0;pw=2", EthaReport.withPhone(r, net = false, state = EthaReport.phoneState(screenOn = false, saver = true, doze = true)))
+        assertEquals("$r;net=1;scr=1;pw=0", EthaReport.withPhone(r, net = true, state = EthaReport.phoneState(screenOn = true, saver = false, doze = false)))
+        assertEquals("$r;net=1;scr=0;pw=1", EthaReport.withPhone(r, net = true, state = EthaReport.phoneState(screenOn = false, saver = true, doze = false)))
+        assertEquals("$r;net=1", EthaReport.withPhone(r, net = true, state = ""))          // the system could not be read: the keys are left out
+        assertEquals("", EthaReport.withPhone("", net = false, state = "scr=0;pw=0"))      // no report stays none
+        // and the fetch still adds whether the VPN is up, after it
+        assertEquals("$r;net=0;scr=0;pw=2;on=1", EthaReport.withVpn(EthaReport.withPhone(r, false, EthaReport.phoneState(false, true, true)), true))
+    }
 }

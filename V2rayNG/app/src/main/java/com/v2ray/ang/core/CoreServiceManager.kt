@@ -321,6 +321,11 @@ object CoreServiceManager {
      *  tunnel itself (2.1.1). */
     @Volatile var underlyingNetwork: Network? = null
 
+    /** The network under the tunnel is gone (3.1.1): Auto remembers it for its report until one is back. */
+    fun onNetworkLost() {
+        auto?.onNetworkLost()
+    }
+
     fun onNetworkChanged(network: Network? = null) {
         if (network != null) underlyingNetwork = network
         if (!coreController.isRunning) return

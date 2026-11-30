@@ -70,6 +70,7 @@ class CoreVpnService : VpnService(), ServiceControl {
 
             override fun onLost(network: Network) {
                 setUnderlyingNetworks(null)
+                CoreServiceManager.onNetworkLost()             // 3.1.1: Auto's report says that the phone itself had no network
             }
         }
     }

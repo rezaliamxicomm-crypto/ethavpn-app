@@ -70,6 +70,18 @@ object EthaReport {
      *  cannot tell a phone that is cut from one that was put away. The box ignores a key it does not know. Empty stays empty. */
     fun withVpn(report: String, vpnUp: Boolean): String = if (report.isEmpty()) "" else "$report;on=${if (vpnUp) 1 else 0}"
 
+    /** Pure (3.1.1): the phone's state for a report — `scr` 1 with the screen on, `pw` 1 under the battery saver and 2 in Doze
+     *  (the system holding apps back), 0 otherwise. */
+    fun phoneState(screenOn: Boolean, saver: Boolean, doze: Boolean): String = "scr=${if (screenOn) 1 else 0};pw=${if (doze) 2 else if (saver) 1 else 0}"
+
+    /** The report as it is kept (3.1.1): with what the phone itself was like WHEN IT WAS MADE — `net` 0 when the phone's own
+     *  network was gone (the VPN service had lost the network under the tunnel), and [state] (phoneState; "" leaves it out).
+     *  A report in which no line answers used to read the same for a phone whose lines had died, one in a lift and one the
+     *  system had put to sleep: the box could not tell them apart, and the day's sheet counted them all as cut. The box ignores
+     *  a key it does not know. Empty stays empty. */
+    fun withPhone(report: String, net: Boolean, state: String): String =
+        if (report.isEmpty()) "" else "$report;net=${if (net) 1 else 0}" + (if (state.isEmpty()) "" else ";$state")
+
     /** What identifies a line to the running core: its address, port, name and user id — not Cloudflare's ECH
      *  configuration of the hour, which rides in the share link and would make every refresh look like new lines. */
     data class LineKey(val server: String?, val port: String?, val remarks: String?, val userId: String?)
