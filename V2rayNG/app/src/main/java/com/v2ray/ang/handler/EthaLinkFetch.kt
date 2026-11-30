@@ -4,6 +4,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.UrlContentResponse
 import com.v2ray.ang.util.LogUtil
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -33,6 +34,7 @@ object EthaLinkFetch {
         val head = headStart(MmkvManager.decodeSettingsString(key))
         val token = EthaSubscription.tokenOf(url).orEmpty()
         val results = LinkedBlockingQueue<Outcome>()
+        val taken = AtomicBoolean(false)          // 3.1.1: the box's own word has been taken from one way: a way not yet begun is not begun
         val stored = EthaEchFetch.storedAddresses(subscriptionId)
         thread(isDaemon = true, name = "fetch-direct") {
             val r = EthaEchFetch.call(EthaEchFetch.buildRequest(url, stored, userAgent, headers = headers), "on the phone's network")
@@ -45,6 +47,11 @@ object EthaLinkFetch {
         }
         thread(isDaemon = true, name = "fetch-hop") {
             if (head > 0) Thread.sleep(head)
+            // 3.1.1: until 3.1.0 the hop was dialled on every fetch, three seconds in, whether or not the race was over — a plain
+            // server name to a known address on every refresh, and the phone's link, code and lines through a server inside Iran
+            // that ends the TLS, for nothing. Where ECH has answered by now the hop is left alone (where the hop won last time it
+            // has no head start to wait out, and is dialled at once as before).
+            if (taken.get()) return@thread
             val o = EthaHopFetch.fetch(token, userAgent, headers)
             results.put(Outcome(o.response, o.answered, "hop", o.signedAt, o.status, o.signed, o.body))
         }
@@ -70,8 +77,10 @@ object EthaLinkFetch {
                 "refused" -> { LogUtil.w(AppConfig.TAG, "Subscription ${o.way}: signed too long ago (${o.signedAt}), refused"); continue }
                 "stale" -> { if (stale == null || o.signedAt > stale!!.signedAt) stale = o; LogUtil.w(AppConfig.TAG, "Subscription ${o.way}: signed long ago (${o.signedAt}), kept aside"); continue }
             }
+            taken.set(true)
             return accept(o, key, held, networkSignature)
         }
+        taken.set(true)                           // the race is over, whatever it brought: a way that has not begun adds nothing now
         stale?.let { return accept(it, key, held, networkSignature, aside = true) }
         other?.let { LogUtil.i(AppConfig.TAG, "Subscription answered ${it.way} with ${it.status}, nothing signed came (network $networkSignature)"); return it }
         return Outcome(null, false, "")
