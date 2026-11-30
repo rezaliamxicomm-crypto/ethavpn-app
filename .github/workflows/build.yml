@@ -103,7 +103,7 @@ jobs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ github.workspace }}/V2rayNG/app/libs/libv2ray.aar
-        key: libv2ray-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}-${{ hashFiles('echfetch/echfetch.go', 'echfetch/signature.go') }}-${{ hashFiles('autoctl/libv2ray_auto.go') }}
+        key: libv2ray-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}-${{ hashFiles('echfetch/echfetch.go', 'echfetch/signature.go') }}-${{ hashFiles('autoctl/libv2ray_auto.go', 'autoctl/libv2ray_auto_test.go') }}
 
     - name: Build libv2ray from the submodule with the ECH fetch
       if: steps.cache-libv2ray-restore.outputs.cache-hit != 'true'
@@ -134,7 +134,7 @@ jobs:
       uses: actions/cache/save@v6
       with:
         path: ${{ github.workspace }}/V2rayNG/app/libs/libv2ray.aar
-        key: libv2ray-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}-${{ hashFiles('echfetch/echfetch.go', 'echfetch/signature.go') }}-${{ hashFiles('autoctl/libv2ray_auto.go') }}
+        key: libv2ray-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}-${{ hashFiles('echfetch/echfetch.go', 'echfetch/signature.go') }}-${{ hashFiles('autoctl/libv2ray_auto.go', 'autoctl/libv2ray_auto_test.go') }}
 
     - name: Setup Java
       uses: actions/setup-java@v5
@@ -379,7 +379,7 @@ jobs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ github.workspace }}/V2rayNG/app/libs/libv2ray.aar
-        key: libv2ray-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}-${{ hashFiles('echfetch/echfetch.go', 'echfetch/signature.go') }}-${{ hashFiles('autoctl/libv2ray_auto.go') }}
+        key: libv2ray-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}-${{ hashFiles('echfetch/echfetch.go', 'echfetch/signature.go') }}-${{ hashFiles('autoctl/libv2ray_auto.go', 'autoctl/libv2ray_auto_test.go') }}
 
     - name: The Go inputs changed with this push — wait for the build job's library
       if: steps.lib-a.outputs.cache-hit != 'true'
@@ -391,7 +391,7 @@ jobs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ github.workspace }}/V2rayNG/app/libs/libv2ray.aar
-        key: libv2ray-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}-${{ hashFiles('echfetch/echfetch.go', 'echfetch/signature.go') }}-${{ hashFiles('autoctl/libv2ray_auto.go') }}
+        key: libv2ray-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}-${{ hashFiles('echfetch/echfetch.go', 'echfetch/signature.go') }}-${{ hashFiles('autoctl/libv2ray_auto.go', 'autoctl/libv2ray_auto_test.go') }}
 
     - name: Wait once more for the build job's library
       if: steps.lib-a.outputs.cache-hit != 'true' && steps.lib-b.outputs.cache-hit != 'true'
@@ -402,7 +402,7 @@ jobs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ github.workspace }}/V2rayNG/app/libs/libv2ray.aar
-        key: libv2ray-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}-${{ hashFiles('echfetch/echfetch.go', 'echfetch/signature.go') }}-${{ hashFiles('autoctl/libv2ray_auto.go') }}
+        key: libv2ray-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/AndroidLibXrayLite/HEAD') }}-${{ hashFiles('echfetch/echfetch.go', 'echfetch/signature.go') }}-${{ hashFiles('autoctl/libv2ray_auto.go', 'autoctl/libv2ray_auto_test.go') }}
         fail-on-cache-miss: true
 
     - name: Setup Java

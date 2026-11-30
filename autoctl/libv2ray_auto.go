@@ -12,7 +12,8 @@ package libv2ray
 //   - MeasureOutbounds: the named outbounds measured through the running core (a request forced down one outbound,
 //     the forced-outbound hook Xray's observatory uses), MeasureOutboundsIn the same through a throw-away core for
 //     the app's test while the tunnel is down — one core for every line instead of one core per line;
-//   - InboundTraffic: an inbound's counters as they stand, for the app's stall detector;
+//   - InboundTraffic: an inbound's counters as they stand — the app's clocks and rate where there is no hev tunnel to
+//     ask; no measure of a line (3.1.1: TestTheCoresCountersAreNoMeasureOfALine), and no stall is read from them;
 //   - PullVia: a pull of so many KB of the box's blob through one outbound, counted as it arrives (2.1.2) — the second
 //     opinion a HEAD cannot give: a line the network has soft-killed answers a HEAD and carries nothing; PullIn the same
 //     through a throw-away core (the tests).
@@ -299,8 +300,9 @@ func headOnce(client *http.Client, url string) (int64, bool) {
 }
 
 // InboundTraffic is "uplink,downlink": the inbound's counters as they stand (not reset — QueryStats resets the
-// outbounds' for the speed display), for the app's stall detector; "0,0" when there is no such counter. The counters
-// exist when the configuration's policy has statsInboundUplink and statsInboundDownlink on.
+// outbounds' for the speed display); "0,0" when there is no such counter. The counters exist when the configuration has a
+// `stats` object and its policy has statsInboundUplink and statsInboundDownlink on. They say that traffic moves, not
+// whether a line carries: the downlink also counts the inbound's own replies, and a spliced connection only when it ends.
 func (x *CoreController) InboundTraffic(tag string) string {
 	x.coreMutex.Lock()
 	sm := x.statsManager
