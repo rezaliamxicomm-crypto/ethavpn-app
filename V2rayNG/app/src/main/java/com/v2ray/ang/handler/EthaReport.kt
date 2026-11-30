@@ -74,13 +74,23 @@ object EthaReport {
      *  (the system holding apps back), 0 otherwise. */
     fun phoneState(screenOn: Boolean, saver: Boolean, doze: Boolean): String = "scr=${if (screenOn) 1 else 0};pw=${if (doze) 2 else if (saver) 1 else 0}"
 
-    /** The report as it is kept (3.1.1): with what the phone itself was like WHEN IT WAS MADE — `net` 0 when the phone's own
-     *  network was gone (the VPN service had lost the network under the tunnel), and [state] (phoneState; "" leaves it out).
-     *  A report in which no line answers used to read the same for a phone whose lines had died, one in a lift and one the
-     *  system had put to sleep: the box could not tell them apart, and the day's sheet counted them all as cut. The box ignores
-     *  a key it does not know. Empty stays empty. */
-    fun withPhone(report: String, net: Boolean, state: String): String =
-        if (report.isEmpty()) "" else "$report;net=${if (net) 1 else 0}" + (if (state.isEmpty()) "" else ";$state")
+    /** The report as it is kept (3.1.1): with what the phone itself was like when it was made — `net` 0 when the phone had no
+     *  network of its own under the tunnel, 1 when it had ([net] null: the system could not say, the key is left out), and
+     *  [state] (phoneState; "" leaves it out). A report in which no line answers used to read the same for a phone whose lines
+     *  had died, one in a lift and one the system had put to sleep: the box could not tell them apart, and the day's sheet
+     *  counted them all as cut. The box ignores a key it does not know. Empty stays empty. */
+    fun withPhone(report: String, net: Boolean?, state: String): String =
+        if (report.isEmpty()) "" else report + (if (net == null) "" else ";net=${if (net) 1 else 0}") + (if (state.isEmpty()) "" else ";$state")
+
+    /** Pure: a kept report told that the phone's own network has gone since it was made — `net=1` becomes `net=0`; a report
+     *  that says nothing of the network gets the key. A search begins seconds before the system gives a network up, and its
+     *  report would otherwise ride the next fetch saying "a network". Empty stays empty. */
+    fun netGone(report: String): String = when {
+        report.isEmpty() -> ""
+        Regex("(^|;)net=0(;|$)").containsMatchIn(report) -> report
+        Regex("(^|;)net=1(;|$)").containsMatchIn(report) -> report.replace(Regex("(^|;)net=1(?=;|$)"), "\$1net=0")
+        else -> "$report;net=0"
+    }
 
     /** What identifies a line to the running core: its address, port, name and user id — not Cloudflare's ECH
      *  configuration of the hour, which rides in the share link and would make every refresh look like new lines. */

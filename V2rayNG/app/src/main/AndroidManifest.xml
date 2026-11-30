@@ -261,9 +261,12 @@
                 android:value="test" />
         </service>
 
+        <!-- 3.1.1: not exported. Its "widget.click" starts or stops the VPN, and any app on the phone could send it. The
+             system's own widget broadcasts and the widget's PendingIntent (sent as this app) reach a receiver that is not
+             exported; the platform's own example declares it so. -->
         <receiver
             android:name=".receiver.WidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:process=":RunSoLibV2RayDaemon">
             <meta-data
                 android:name="android.appwidget.provider"
@@ -300,7 +303,8 @@
         </service>
         <!-- =====================Tasker===================== -->
         <!-- 3.1.1: not exported. Tasker's plug-in door let any app on the phone start or stop the VPN with one broadcast
-             (FIRE_SETTING); SkyRay has no Tasker settings to offer. The two classes stay for the upstream code that names them. -->
+             (FIRE_SETTING); SkyRay has no Tasker settings to offer. The two classes are upstream's and stay in the tree; nothing
+             reaches them from outside the app. -->
         <activity
             android:name=".ui.TaskerActivity"
             android:exported="false"

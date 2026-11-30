@@ -223,8 +223,8 @@ class HomeScreenTest {
 
     /**
      * 3.1.1: the update screen on a phone whose VPN is down (the emulator's is) — "connect first", and a Connect button beside
-     * Update, both whole and apart; photographed for the operator. The screen with the VPN up is the one of before (its one
-     * button, its old text): the form is changed in place when the VPN's state arrives, which no emulator here can show.
+     * Update, both whole and apart; photographed for the operator. In its first second it is the screen of before (one button):
+     * Connect is offered only once the VPN has been down two seconds, so that it is never offered into a restart of the core.
      */
     private fun updateScreen(name: String, language: String, title: String, body: String, connect: String, update: String) {
         val tag = "$name-api${Build.VERSION.SDK_INT}"
@@ -234,7 +234,15 @@ class HomeScreenTest {
         val problems = ArrayList<String>()
         try {
             ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
-                SystemClock.sleep(2_000)
+                // the screen is up at once in its old form; Connect joins it once the VPN has been down two seconds
+                SystemClock.sleep(1_000)
+                inst.waitForIdleSync()
+                scenario.onActivity { a ->
+                    val early = a.updateScreen()
+                    if (early == null) problems.add("the update screen is not up in the first second")
+                    else if (early.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)?.isShown == true) problems.add("Connect is offered before the VPN is known to be down")
+                }
+                SystemClock.sleep(3_000)
                 inst.waitForIdleSync()
                 scenario.onActivity { a ->
                     val dialog = a.updateScreen()

@@ -103,28 +103,43 @@ data class AutoPolicy(
     }
 
     /**
-     * A stall (3.1.1): among the samples (time in ms, bytes the phone's apps sent, bytes that came back for them; oldest
-     * first), between the newest and the newest one at least stallSec older, at least STALL_MIN_UP_BYTES went out and not one
-     * byte came back. The bytes are the tunnel's own TCP payload counters (TProxyService.payload; the iPhone's HevTunnel):
-     * what the apps handed to the core and what the core handed back, counted as it passes — a line the network has cut
-     * mid-flow and new connections that never come up both read so. Never with the box's `stallon` 0.
-     *
-     * Until 3.1.0 the same rule read counters that are no word of a line. The core's inbound counters (Android): the SOCKS
-     * inbound counts its own replies to every new connection as bytes down, and the core counts a connection it splices
-     * only when it ends. The tunnel's packet counters (the iPhone): they count the tunnel's own TCP answers, so only a burst
-     * of blocked QUIC ever read as a stall. Where the rule was live its verifying pull found the line whole 44 times of 44
-     * on Android and 99.3 % of 21,930 times on the iPhone (seven days to 2026-11-30).
+     * One reading of the tunnel's TCP payload counters (TProxyService.payload; the iPhone's HevTunnel.payload): [up], what the
+     * phone's apps have sent, handed to the core; [down], what the core has handed back for them; [answered], what `up` read
+     * when payload last came back. [waiting] — what was sent since — is still without an answer.
      */
-    fun stalled(samples: List<Triple<Long, Long, Long>>, nowMs: Long): Boolean {
+    data class StallSample(val atMs: Long, val up: Long, val down: Long, val answered: Long) {
+        val waiting: Long get() = maxOf(0L, up - answered)
+    }
+
+    /**
+     * A stall (3.1.1): at least STALL_MIN_UP_BYTES have been waiting for an answer for stallSec, and not one byte has come back
+     * since. Over the samples (oldest first): the newest one at least stallSec old already had that much waiting, nothing came
+     * back between it and the newest — and it is no upload in flight: bytes that go on leaving second after second
+     * (STALL_FLOW_BYTES a sample) are being taken at the far end; onto a line that carries nothing the core's buffers fill in
+     * a moment and the flow stops. A line the network has cut mid-flow and new connections that never come up both read as a
+     * stall; a burst of requests after a quiet spell does not — its bytes have not waited. Never with the box's `stallon` 0.
+     *
+     * Until 3.1.0 the rule compared two samples stallSec apart — "bytes up and none down between them", whenever in that
+     * window the bytes had left — and read counters that are no word of a line. The core's inbound counters (Android): the
+     * SOCKS inbound counts its own replies to every new connection as bytes down, and the core counts a connection it splices
+     * only when it ends. The tunnel's packet counters (the iPhone): they count the tunnel's own TCP answers, which hid the
+     * rule's haste for TCP and left blocked QUIC to set it off. Where the rule was live its verifying pull found the line
+     * whole 44 times of 44 on Android and 99.3 % of 21,930 times on the iPhone (seven days to 2026-11-30).
+     */
+    fun stalled(samples: List<StallSample>, nowMs: Long): Boolean {
         if (stallOn <= 0 || samples.size < 2) return false
-        val newest = samples.last()
-        val base = samples.lastOrNull { it.first <= nowMs - stallSec * 1000L } ?: return false
-        if (base === newest) return false
-        return newest.second - base.second >= STALL_MIN_UP_BYTES && newest.third - base.third <= 0
+        val at = samples.indexOfLast { it.atMs <= nowMs - stallSec * 1000L }
+        if (at < 0 || at == samples.lastIndex) return false
+        val base = samples[at]
+        if (samples.last().down != base.down) return false          // something has come back since
+        if (base.waiting < STALL_MIN_UP_BYTES) return false          // too little had been waiting that long
+        for (i in at until samples.lastIndex) if (samples[i + 1].up - samples[i].up < STALL_FLOW_BYTES) return true
+        return false                                                 // every sample since saw the bytes still leaving: an upload in flight
     }
 
     companion object {
         const val STALL_MIN_UP_BYTES = 2048L
+        const val STALL_FLOW_BYTES = 2048L   // this much leaving between two samples, sample after sample: the far end is taking it (an upload of 16 kbit/s or more)
         val DEFAULT = AutoPolicy()
 
         /**

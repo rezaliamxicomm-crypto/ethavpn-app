@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import android.net.VpnService
+import android.os.SystemClock
 import android.os.Build
 import android.os.Bundle
 import android.view.Menu
@@ -78,6 +79,7 @@ class HomeActivity : HelperBaseActivity() {
     companion object {
         const val EXTRA_LINK = "etha_link"
         private const val CONNECT_GUARD_MS = 25_000L
+        private const val UPDATE_OFFLINE_AFTER_MS = 2_000L   // the update screen offers Connect once the VPN has been down this long
         private const val RING_DP = 204f                // the disc's box as designed (activity_home.xml)
         private const val RING_MIN_DP = 132f            // …and the least it is made on a screen too short for the page (the disc itself then 97 dp)
     }
@@ -103,6 +105,9 @@ class HomeActivity : HelperBaseActivity() {
     private var sheet: BottomSheetDialog? = null
     private var sheetSelected = ""
     private var updateDialog: AlertDialog? = null   // the update screen while it is up (3.1.1: its form follows the VPN's state)
+    private var downSince = 0L                      // since when the VPN is known not to run (elapsedRealtime; 0 = running)
+    private var restarting = false                  // Home is restarting the core (other lines, another country): no Connect to offer meanwhile
+    private var updateRecheck = false               // a look at the update screen's form is already on its way
     private var exitFetchQueued = false   // a choice made while a fetch was running: one follow-up fetch that carries it (3.0.0 audit)
     private var exitChosen: String? = null   // the last choice, until the box has answered: a word when it was not applied
     private var measureStartedAt = 0L     // the sheet's "measuring…" turns to "unavailable" after ten seconds without an answer
@@ -183,8 +188,9 @@ class HomeActivity : HelperBaseActivity() {
         binding.tvUpdate.setOnClickListener { Updates.open(this) }
 
         mainViewModel.isRunning.observe(this) { running ->
-            rateOnLatency = running && connecting   // the customer's own Connect, not the state found on opening
+            rateOnLatency = running && connecting && !Exits.updateDue()   // the customer's own Connect, not the state found on opening — and no rating ask over the update screen
             connecting = false
+            if (running) { downSince = 0L; restarting = false } else if (downSince == 0L) downSince = SystemClock.elapsedRealtime()
             maybeShowUpdate()                       // 3.1.1: the update screen follows the VPN's state, and is back after a connect made past it
             if (!running) {
                 searching = false; outage = false; expired = false; testing = false; latencyMs = 0L; latencyAt = 0L; outcome = 0
@@ -540,6 +546,7 @@ class HomeActivity : HelperBaseActivity() {
     private fun startCore() {
         if (MmkvManager.getSelectServer().isNullOrEmpty()) {
             connecting = false
+            restarting = false
             render()
             maybeShowUpdate()
             return
@@ -555,6 +562,7 @@ class HomeActivity : HelperBaseActivity() {
     private fun guardConnecting() {
         lifecycleScope.launch {
             delay(CONNECT_GUARD_MS)
+            restarting = false                      // whatever became of a restart, its time is over
             if (connecting) {
                 connecting = false
                 render()
@@ -564,6 +572,7 @@ class HomeActivity : HelperBaseActivity() {
     }
 
     private fun restartCore() {
+        restarting = true                           // 3.1.1: between this stop and this start the update screen offers no Connect — a second start takes the VPN down
         if (mainViewModel.isRunning.value == true) CoreServiceManager.stopVService(this)
         lifecycleScope.launch {
             delay(500)
@@ -888,32 +897,44 @@ class HomeActivity : HelperBaseActivity() {
     private fun maybeShowUpdate() {
         if (isFinishing || isDestroyed || !Exits.updateDue()) return
         val running = mainViewModel.isRunning.value == true
-        if (!running && connecting) return                 // the customer's own Connect is on its way: back with its outcome
-        updateDialog?.takeIf { it.isShowing }?.let { updateForm(it, running); return }
+        if (!running && (connecting || restarting)) return          // a connect or a restart is on its way: back with its outcome
+        // Connect is offered only once the VPN has been down for a moment. The first frames after the app opens and every restart
+        // of the core read "not running" too, and a start sent into a core that runs takes the VPN down (the service builds its
+        // interface again, finds the core running and stops everything). Until then the screen is the one of before.
+        val downFor = if (running || downSince == 0L) 0L else SystemClock.elapsedRealtime() - downSince
+        val offline = !running && downSince != 0L && downFor >= UPDATE_OFFLINE_AFTER_MS
+        if (!running && !offline && !updateRecheck) {
+            updateRecheck = true
+            binding.root.postDelayed({ updateRecheck = false; maybeShowUpdate() }, maxOf(50L, UPDATE_OFFLINE_AFTER_MS - downFor + 50L))
+        }
+        updateDialog?.takeIf { it.isShowing }?.let { updateForm(it, offline); return }
         val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.etha_update_title)
             .setMessage(R.string.etha_update_text)
             .setCancelable(false)
-            .setPositiveButton(R.string.etha_update_now) { _, _ -> Updates.open(this) }
-            .setNeutralButton(R.string.etha_connect) { _, _ -> connectPastUpdate() }
+            // a button's listener runs before its dialog is gone: the dialog is forgotten first, so that whatever comes next
+            // raises a new one instead of dressing the one that is leaving
+            .setPositiveButton(R.string.etha_update_now) { _, _ -> updateDialog = null; Updates.open(this) }
+            .setNeutralButton(R.string.etha_connect) { _, _ -> updateDialog = null; connectPastUpdate() }
             .show()
         updateDialog = dialog
-        updateForm(dialog, running)
+        updateForm(dialog, offline)
     }
 
-    /** The screen's two forms, changed in place (the state of the VPN arrives a moment after the screen): connected — the text
-     *  and the one button of before; not connected — "connect first", and Connect beside Update. */
-    private fun updateForm(dialog: AlertDialog, running: Boolean) {
-        dialog.setMessage(getString(if (running) R.string.etha_update_text else R.string.etha_update_text_offline))
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.isVisible = !running
+    /** The screen's two forms, changed in place: the VPN up, or not yet known to be down — the text and the one button of before;
+     *  down — "connect first", and Connect beside Update. */
+    private fun updateForm(dialog: AlertDialog, offline: Boolean) {
+        dialog.setMessage(getString(if (offline) R.string.etha_update_text_offline else R.string.etha_update_text))
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.isVisible = offline
     }
 
     /** The update screen while it is up: for the screen test (HomeScreenTest), which reads its text and its buttons. */
     fun updateScreen(): AlertDialog? = updateDialog?.takeIf { it.isShowing }
 
-    /** Connect, from the update screen. Whatever does not start a connect (no subscription, no line) brings the screen back. */
+    /** Connect, from the update screen — never into a core that runs or is being restarted. Whatever does not start a connect
+     *  (no subscription, no line, the VPN up after all) brings the screen back. */
     private fun connectPastUpdate() {
-        if (mainViewModel.isRunning.value != true) onConnectClick()
+        if (mainViewModel.isRunning.value != true && !restarting) onConnectClick()
         if (!connecting) maybeShowUpdate()
     }
 

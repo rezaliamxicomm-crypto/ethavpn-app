@@ -61,7 +61,10 @@ jobs:
     - name: Build libhevtun
       if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
       run: |
-        bash compile-hevtun.sh
+        set -o pipefail
+        # kept for the failure report below: a patch that no longer applies, or a compile error in the patched source
+        bash compile-hevtun.sh 2>&1 | tee "$RUNNER_TEMP/hev-build.log" | tail -60
+        echo "hev: built" >> "$RUNNER_TEMP/hev-build.log"
 
     - name: Save libhevtun
       if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
@@ -124,7 +127,7 @@ jobs:
         # Auto's core side, vetted and tested against this very core before it is bound in
         gofmt -l libv2ray_auto.go libv2ray_auto_test.go | tee /dev/stderr | { ! grep -q .; }
         go vet .
-        go test -count=1 -run 'TestMeasureOutbounds|TestSplitTags|TestTheCoresCounters' .
+        go test -count=1 -run 'TestMeasureOutbounds|TestSplitTags|TestTheCoresCounters' . 2>&1 | tee "$RUNNER_TEMP/go-core-test.log"
         mkdir -p ../V2rayNG/app/libs
         gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o ../V2rayNG/app/libs/libv2ray.aar ./
         unzip -l ../V2rayNG/app/libs/libv2ray.aar | grep -E 'classes.jar|libgojni.so|geoip.dat|geosite.dat'
@@ -176,6 +179,16 @@ jobs:
           if [ -f "$RUNNER_TEMP/go-test.log" ]; then
             echo; echo "### Go tests (echfetch)"; echo '```'
             grep -E "FAIL|panic:|\.go:[0-9]+|^ok|vet:" "$RUNNER_TEMP/go-test.log" | head -60
+            echo '```'
+          fi
+          if [ -f "$RUNNER_TEMP/hev-build.log" ] && ! grep -q '^hev: built$' "$RUNNER_TEMP/hev-build.log"; then
+            echo; echo "### The tunnel library (compile-hevtun.sh: the payload patch, ndk-build)"; echo '```'
+            grep -E "error|Error|FAILED|patch|hev: |Aborted|rejected|does not apply" "$RUNNER_TEMP/hev-build.log" | cut -c1-300 | head -40
+            echo '```'
+          fi
+          if [ -f "$RUNNER_TEMP/go-core-test.log" ]; then
+            echo; echo "### Go tests (autoctl, against the core that is bound in)"; echo '```'
+            grep -E "FAIL|panic:|\.go:[0-9]+|^ok|^--- |vet:" "$RUNNER_TEMP/go-core-test.log" | head -60
             echo '```'
           fi
           if [ -f "$RUNNER_TEMP/unit-test.log" ]; then

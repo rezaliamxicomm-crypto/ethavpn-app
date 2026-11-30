@@ -51,30 +51,87 @@ class AutoPolicyTest {
         assertNull(p.target("clean1", lines, pinned = false))
     }
 
+    /** Samples a second apart from t0: each (up, down, answered) as the tunnel would give them. */
+    private fun run(vararg s: Triple<Long, Long, Long>): List<AutoPolicy.StallSample> =
+        s.mapIndexed { i, (up, down, answered) -> AutoPolicy.StallSample(1_000_000L + i * 1000L, up, down, answered) }
+    private fun at(samples: List<AutoPolicy.StallSample>) = samples.last().atMs
+
     @Test
-    fun aStallIsBytesOutAndNoneBackOverTheWindow() {
-        val t0 = 1_000_000L
-        // time, what the apps sent, what came back for them (the tunnel's TCP payload)
-        val s = listOf(Triple(t0, 1000L, 5000L), Triple(t0 + 4000, 4000L, 5000L), Triple(t0 + 8000, 9000L, 5000L))
-        assertTrue(p.stalled(s, t0 + 8000))
-        assertFalse(p.stalled(s, t0 + 3000))                                             // the window is not full yet
-        assertFalse(p.stalled(listOf(Triple(t0, 1000L, 5000L), Triple(t0 + 8000, 1500L, 5000L)), t0 + 8000))   // too little went out
-        assertFalse(p.stalled(listOf(Triple(t0, 1000L, 5000L), Triple(t0 + 8000, 9000L, 5001L)), t0 + 8000))   // one byte came back
-        assertFalse(p.stalled(listOf(Triple(t0, 1000L, 5000L)), t0 + 8000))
-        assertFalse(p.stalled(emptyList(), t0 + 8000))
+    fun aStallIsBytesThatHaveWaitedTheWholeWindowForAnAnswer() {
+        // 5000 sent and answered; then 3000 more go out and nothing comes back (stallSec is 4)
+        val quiet = Triple(5000L, 9000L, 5000L)
+        val waiting = Triple(8000L, 9000L, 5000L)
+        val s = run(quiet, waiting, waiting, waiting, waiting, waiting)
+        assertTrue(p.stalled(s, at(s)))                                  // they have waited four seconds
+        assertFalse(p.stalled(s.dropLast(1), at(s.dropLast(1))))         // three seconds: not yet
+        // one byte back and the waiting is over, whatever was sent
+        val answeredLate = run(quiet, waiting, waiting, waiting, waiting, Triple(8000L, 9001L, 8000L))
+        assertFalse(p.stalled(answeredLate, at(answeredLate)))
+        // too little waiting
+        val little = Triple(6500L, 9000L, 5000L)
+        val t = run(quiet, little, little, little, little, little)
+        assertFalse(p.stalled(t, at(t)))
+        assertFalse(p.stalled(run(waiting), 1_000_000L)); assertFalse(p.stalled(emptyList(), 1_000_000L))
+    }
+
+    @Test
+    fun aBurstAfterAQuietSpellIsNoStall() {
+        // the fault of every version before: quiet for five seconds, then a tap sends 6000 bytes — the sample a moment later, before
+        // the first byte back, read "6000 up and none down over the window"
+        val quiet = Triple(5000L, 9000L, 5000L)
+        val burst = Triple(11000L, 9000L, 5000L)
+        val s = run(quiet, quiet, quiet, quiet, quiet, burst)
+        assertFalse(p.stalled(s, at(s)))
+        // …and it is one only when the burst itself has waited the window
+        val later = run(quiet, quiet, quiet, quiet, quiet, burst, burst, burst, burst)
+        assertFalse(p.stalled(later, at(later)))
+        val waited = run(quiet, quiet, quiet, quiet, quiet, burst, burst, burst, burst, burst)
+        assertTrue(p.stalled(waited, at(waited)))
+    }
+
+    @Test
+    fun aRequestRightAfterTheLastByteBackCountsFromThatByte() {
+        // the line dies; a request goes out a moment after the last byte came back, inside the same second: the tunnel says what
+        // has gone out since that byte, so nothing depends on when the sample fell
+        val before = Triple(5000L, 9000L, 4800L)          // 200 bytes waiting: an answer still on its way
+        val cut = Triple(8200L, 9300L, 5000L)             // the last 300 bytes back, then 3200 sent after them
+        val s = run(before, cut, cut, cut, cut, cut)
+        assertEquals(3200L, s.last().waiting)
+        assertTrue(p.stalled(s, at(s)))
+    }
+
+    @Test
+    fun anUploadInFlightIsNoStallAndOneThatStopsIs() {
+        // an upload over a line that carries: 60 kB leave every second, the server says nothing until the end
+        val flying = run(*Array(8) { Triple(5000L + it * 60_000L, 9000L, 5000L) })
+        assertFalse(p.stalled(flying, at(flying)))
+        // the same upload onto a line that has died: the core's buffers take 400 kB at once, then nothing more leaves
+        val stuck = run(Triple(5000L, 9000L, 5000L), *Array(6) { Triple(405_000L, 9000L, 5000L) })
+        assertTrue(p.stalled(stuck, at(stuck)))
+        // a trickle of retries is no upload: 1 kB a second, nothing back
+        val knocking = run(*Array(9) { Triple(5000L + it * 1000L, 9000L, 5000L) })
+        assertTrue(p.stalled(knocking, at(knocking)))
     }
 
     @Test
     fun theBoxCanQuietTheDetectorOfThisVersion() {
-        val t0 = 1_000_000L
-        val s = listOf(Triple(t0, 0L, 0L), Triple(t0 + 5000, 9000L, 0L))
+        val quiet = Triple(5000L, 9000L, 5000L)
+        val waiting = Triple(8000L, 9000L, 5000L)
+        val s = run(quiet, waiting, waiting, waiting, waiting, waiting)
         assertEquals(1, AutoPolicy.DEFAULT.stallOn)
-        assertTrue(AutoPolicy.DEFAULT.stalled(s, t0 + 5000))
-        assertFalse(AutoPolicy.parse("stallon=0").stalled(s, t0 + 5000))
-        assertTrue(AutoPolicy.parse("stallon=1").stalled(s, t0 + 5000))
+        assertTrue(AutoPolicy.DEFAULT.stalled(s, at(s)))
+        assertFalse(AutoPolicy.parse("stallon=0").stalled(s, at(s)))
+        assertTrue(AutoPolicy.parse("stallon=1").stalled(s, at(s)))
         assertEquals(1, AutoPolicy.parse("stallon=9").stallOn); assertEquals(0, AutoPolicy.parse("stallon=-4").stallOn)
         assertEquals(1, AutoPolicy.parse("stallon=x").stallOn)
-        assertFalse(AutoPolicy.parse("stall=10").stalled(s, t0 + 5000))                  // the window follows the header's `stall`, as before
+        assertFalse(AutoPolicy.parse("stall=10").stalled(s, at(s)))      // the window follows the header's `stall`, as before
+        assertTrue(AutoPolicy.parse("stall=3").stalled(s.dropLast(1), at(s.dropLast(1))))
+    }
+
+    @Test
+    fun aReadingTornBetweenTwoCountersNeverCountsBelowNothing() {
+        // the counters are read one after the other while the tunnel runs: `answered` may be a moment newer than `up`
+        assertEquals(0L, AutoPolicy.StallSample(0, 5000, 9000, 5200).waiting)
     }
 
     @Test

@@ -56,8 +56,8 @@ object CoreConfigManager {
      */
     /**
      * SkyRay's Auto (core/EthaAuto): one configuration holding every line given as the members of a random balancer,
-     * `AppConfig.TAG_BALANCER`, which the service holds to one line at a time, with the inbound counters on for the
-     * service's stall detector. The line at index i of the usable lines is the outbound
+     * `AppConfig.TAG_BALANCER`, which the service holds to one line at a time — with the core's inbound counters on only where
+     * the engine has no hev tunnel to read its traffic from (EngineCounters). The line at index i of the usable lines is the outbound
      * `policyGroupMemberTag(TAG_PROXY, i, remarks)` (EthaAuto.usable builds the same list).
      */
     fun getV2rayConfigForLines(context: Context, guids: List<String>): ConfigResult {
@@ -69,7 +69,7 @@ object CoreConfigManager {
             // inbound counters are its clocks and its rate — and need the `stats` object, which the speed display's switch takes
             // out (EngineCounters: until 3.1.0 only the policy's flags were put back, and the engine read 0,0). With the hev
             // tunnel the core's config stays as it was: nothing reads those counters there.
-            if (!(SettingsManager.isVpnMode() && SettingsManager.isUsingHevTun())) EngineCounters.ensure(v2rayConfig)
+            if (!(SettingsManager.isVpnMode() && SettingsManager.isUsingHevTun() && !SettingsManager.isRootMode())) EngineCounters.ensure(v2rayConfig)
             return toConfigResult(configContext, v2rayConfig)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to get the V2ray config for the lines", e)

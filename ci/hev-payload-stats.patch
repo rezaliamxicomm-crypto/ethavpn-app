@@ -1,18 +1,20 @@
 diff -ruN a/src/hev-jni.c b/src/hev-jni.c
---- a/src/hev-jni.c	2026-11-30 13:08:51.599409324 +0000
-+++ b/src/hev-jni.c	2026-11-30 13:08:51.633409910 +0000
-@@ -152,17 +152,25 @@
+--- a/src/hev-jni.c	2026-11-30 13:50:28.198185920 +0000
++++ b/src/hev-jni.c	2026-11-30 13:50:28.234186009 +0000
+@@ -152,17 +152,28 @@
  native_get_stats (JNIEnv *env, jobject thiz)
  {
      size_t tx_packets, rx_packets, tx_bytes, rx_bytes;
 +    size_t tcp_tx_bytes, tcp_rx_bytes, udp_tx_bytes, udp_rx_bytes;
++    size_t tcp_tx_answered;
      jlongArray res;
 -    jlong array[4];
-+    jlong array[8];
++    jlong array[9];
  
      hev_socks5_tunnel_stats (&tx_packets, &tx_bytes, &rx_packets, &rx_bytes);
 +    hev_socks5_tunnel_stats_payload (&tcp_tx_bytes, &tcp_rx_bytes,
-+                                     &udp_tx_bytes, &udp_rx_bytes);
++                                     &udp_tx_bytes, &udp_rx_bytes,
++                                     &tcp_tx_answered);
      array[0] = tx_packets;
      array[1] = tx_bytes;
      array[2] = rx_packets;
@@ -22,18 +24,19 @@ diff -ruN a/src/hev-jni.c b/src/hev-jni.c
 +    array[5] = tcp_rx_bytes;
 +    array[6] = udp_tx_bytes;
 +    array[7] = udp_rx_bytes;
++    array[8] = tcp_tx_answered;
  
 -    res = (*env)->NewLongArray (env, 4);
 -    (*env)->SetLongArrayRegion (env, res, 0, 4, array);
-+    res = (*env)->NewLongArray (env, 8);
-+    (*env)->SetLongArrayRegion (env, res, 0, 8, array);
++    res = (*env)->NewLongArray (env, 9);
++    (*env)->SetLongArrayRegion (env, res, 0, 9, array);
  
      return res;
  }
 diff -ruN a/src/hev-main.h b/src/hev-main.h
---- a/src/hev-main.h	2026-11-30 13:08:51.599409324 +0000
-+++ b/src/hev-main.h	2026-11-30 13:08:51.633409910 +0000
-@@ -83,6 +83,21 @@
+--- a/src/hev-main.h	2026-11-30 13:50:28.198185920 +0000
++++ b/src/hev-main.h	2026-11-30 13:50:28.233186006 +0000
+@@ -83,6 +83,24 @@
  void hev_socks5_tunnel_stats (size_t *tx_packets, size_t *tx_bytes,
                                size_t *rx_packets, size_t *rx_bytes);
  
@@ -43,6 +46,8 @@ diff -ruN a/src/hev-main.h b/src/hev-main.h
 + * @tcp_rx_bytes (out): TCP payload read from the socks5 server for the apps
 + * @udp_tx_bytes (out): UDP payload the apps sent
 + * @udp_rx_bytes (out): UDP payload received for the apps
++ * @tcp_tx_answered (out): @tcp_tx_bytes as it stood when TCP payload last came
++ *   back; what was sent since is still waiting for an answer
 + *
 + * SkyRay: the sessions' payload, counted as it passes. The interface counters
 + * above also count this stack's own TCP answers to the apps.
@@ -50,14 +55,15 @@ diff -ruN a/src/hev-main.h b/src/hev-main.h
 +void hev_socks5_tunnel_stats_payload (size_t *tcp_tx_bytes,
 +                                      size_t *tcp_rx_bytes,
 +                                      size_t *udp_tx_bytes,
-+                                      size_t *udp_rx_bytes);
++                                      size_t *udp_rx_bytes,
++                                      size_t *tcp_tx_answered);
 +
  #ifdef __cplusplus
  }
  #endif
 diff -ruN a/src/hev-socks5-session-tcp.c b/src/hev-socks5-session-tcp.c
---- a/src/hev-socks5-session-tcp.c	2026-11-30 13:08:51.599409324 +0000
-+++ b/src/hev-socks5-session-tcp.c	2026-11-30 13:08:51.633409910 +0000
+--- a/src/hev-socks5-session-tcp.c	2026-11-30 13:50:28.199185922 +0000
++++ b/src/hev-socks5-session-tcp.c	2026-11-30 13:50:28.234186009 +0000
 @@ -68,6 +68,7 @@
              else
                  res = -1;
@@ -75,8 +81,8 @@ diff -ruN a/src/hev-socks5-session-tcp.c b/src/hev-socks5-session-tcp.c
          }
      } else {
 diff -ruN a/src/hev-socks5-session-udp.c b/src/hev-socks5-session-udp.c
---- a/src/hev-socks5-session-udp.c	2026-11-30 13:08:51.599409324 +0000
-+++ b/src/hev-socks5-session-udp.c	2026-11-30 13:08:51.633409910 +0000
+--- a/src/hev-socks5-session-udp.c	2026-11-30 13:50:28.199185922 +0000
++++ b/src/hev-socks5-session-udp.c	2026-11-30 13:50:28.234186009 +0000
 @@ -99,6 +99,7 @@
          frame = container_of (node, HevSocks5UDPFrame, node);
          buf = frame->data;
@@ -94,9 +100,9 @@ diff -ruN a/src/hev-socks5-session-udp.c b/src/hev-socks5-session-udp.c
          hev_task_mutex_lock (self->mutex);
          err = udp_sendfrom (self->pcb, b, &saddr, port);
 diff -ruN a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
---- a/src/hev-socks5-tunnel.c	2026-11-30 13:08:51.599409324 +0000
-+++ b/src/hev-socks5-tunnel.c	2026-11-30 13:08:51.633409910 +0000
-@@ -49,6 +49,14 @@
+--- a/src/hev-socks5-tunnel.c	2026-11-30 13:50:28.199185922 +0000
++++ b/src/hev-socks5-tunnel.c	2026-11-30 13:50:28.233186006 +0000
+@@ -49,6 +49,17 @@
  static size_t stat_rx_packets;
  static size_t stat_tx_bytes;
  static size_t stat_rx_bytes;
@@ -108,10 +114,13 @@ diff -ruN a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +static size_t stat_tcp_rx_bytes;
 +static size_t stat_udp_tx_bytes;
 +static size_t stat_udp_rx_bytes;
++/* stat_tcp_tx_bytes as it stood when TCP payload last came back: what was sent
++ * since is still waiting for an answer. */
++static size_t stat_tcp_tx_answered;
  
  static struct netif netif;
  static struct tcp_pcb *tcp;
-@@ -665,6 +673,10 @@
+@@ -665,6 +676,11 @@
      stat_rx_packets = 0;
      stat_tx_bytes = 0;
      stat_rx_bytes = 0;
@@ -119,10 +128,11 @@ diff -ruN a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +    stat_tcp_rx_bytes = 0;
 +    stat_udp_tx_bytes = 0;
 +    stat_udp_rx_bytes = 0;
++    stat_tcp_tx_answered = 0;
  }
  
  int
-@@ -725,3 +737,32 @@
+@@ -725,3 +741,39 @@
      if (rx_bytes)
          *rx_bytes = stat_rx_bytes;
  }
@@ -135,13 +145,17 @@ diff -ruN a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +        stat_udp_rx_bytes += rx_bytes;
 +    } else {
 +        stat_tcp_tx_bytes += tx_bytes;
-+        stat_tcp_rx_bytes += rx_bytes;
++        if (rx_bytes) {
++            stat_tcp_rx_bytes += rx_bytes;
++            stat_tcp_tx_answered = stat_tcp_tx_bytes;
++        }
 +    }
 +}
 +
 +void
 +hev_socks5_tunnel_stats_payload (size_t *tcp_tx_bytes, size_t *tcp_rx_bytes,
-+                                 size_t *udp_tx_bytes, size_t *udp_rx_bytes)
++                                 size_t *udp_tx_bytes, size_t *udp_rx_bytes,
++                                 size_t *tcp_tx_answered)
 +{
 +    if (tcp_tx_bytes)
 +        *tcp_tx_bytes = stat_tcp_tx_bytes;
@@ -154,10 +168,13 @@ diff -ruN a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
 +
 +    if (udp_rx_bytes)
 +        *udp_rx_bytes = stat_udp_rx_bytes;
++
++    if (tcp_tx_answered)
++        *tcp_tx_answered = stat_tcp_tx_answered;
 +}
 diff -ruN a/src/hev-socks5-tunnel.h b/src/hev-socks5-tunnel.h
---- a/src/hev-socks5-tunnel.h	2026-11-30 13:08:51.599409324 +0000
-+++ b/src/hev-socks5-tunnel.h	2026-11-30 13:08:51.633409910 +0000
+--- a/src/hev-socks5-tunnel.h	2026-11-30 13:50:28.199185922 +0000
++++ b/src/hev-socks5-tunnel.h	2026-11-30 13:50:28.233186006 +0000
 @@ -21,6 +21,10 @@
  void hev_socks5_tunnel_stats (size_t *tx_packets, size_t *tx_bytes,
                                size_t *rx_packets, size_t *rx_bytes);

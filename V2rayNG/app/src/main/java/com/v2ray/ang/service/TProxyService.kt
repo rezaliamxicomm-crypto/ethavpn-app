@@ -37,16 +37,16 @@ class TProxyService(
 
         /**
          * The tunnel's sessions' payload as it stands (3.1.1; ci/hev-payload-stats.patch): the bytes the phone's apps sent,
-         * handed to the core, and the bytes the core gave back for them, TCP and UDP apart — [tcpUp, tcpDown, udpUp, udpDown],
-         * counted as they pass and begun again with each tunnel. What Auto reads the phone's traffic from: its idle and warm
-         * clocks and the rate it reports (all four), its stall detector (TCP alone, where "sent and nothing back" says
-         * something). The core's own counters cannot serve: its inbound counts its SOCKS replies as bytes back, and on
-         * Android a connection the core splices is counted only when it ends. null when the library does not carry the
-         * counters or cannot be asked.
+         * handed to the core, and the bytes the core gave back for them, TCP and UDP apart — and what the TCP "sent" counter
+         * read when TCP payload last came back: [tcpUp, tcpDown, udpUp, udpDown, tcpAnswered]. Counted as it passes, begun
+         * again with each tunnel. What Auto reads the phone's traffic from: its idle and warm clocks and the rate it reports
+         * (the first four), its stall detector (the TCP numbers: tcpUp − tcpAnswered is what still waits for an answer). The
+         * core's own counters cannot serve: its inbound counts its SOCKS replies as bytes back, and on Android a connection
+         * the core splices is counted only when it ends. null when the library does not carry the counters or cannot be asked.
          */
         @JvmStatic
         fun payload(): LongArray? = try {
-            TProxyGetStats()?.takeIf { it.size >= 8 }?.let { longArrayOf(it[4], it[5], it[6], it[7]) }
+            TProxyGetStats()?.takeIf { it.size >= 9 }?.let { longArrayOf(it[4], it[5], it[6], it[7], it[8]) }
         } catch (_: Throwable) {
             null
         }

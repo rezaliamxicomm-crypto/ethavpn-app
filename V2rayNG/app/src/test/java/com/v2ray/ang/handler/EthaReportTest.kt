@@ -102,9 +102,22 @@ class EthaReportTest {
         assertEquals("$r;net=0;scr=0;pw=2", EthaReport.withPhone(r, net = false, state = EthaReport.phoneState(screenOn = false, saver = true, doze = true)))
         assertEquals("$r;net=1;scr=1;pw=0", EthaReport.withPhone(r, net = true, state = EthaReport.phoneState(screenOn = true, saver = false, doze = false)))
         assertEquals("$r;net=1;scr=0;pw=1", EthaReport.withPhone(r, net = true, state = EthaReport.phoneState(screenOn = false, saver = true, doze = false)))
-        assertEquals("$r;net=1", EthaReport.withPhone(r, net = true, state = ""))          // the system could not be read: the keys are left out
+        assertEquals("$r;scr=1;pw=0", EthaReport.withPhone(r, net = null, state = "scr=1;pw=0"))   // the system could not say whether there is a network: the key is left out
+        assertEquals("$r;net=1", EthaReport.withPhone(r, net = true, state = ""))
         assertEquals("", EthaReport.withPhone("", net = false, state = "scr=0;pw=0"))      // no report stays none
         // and the fetch still adds whether the VPN is up, after it
         assertEquals("$r;net=0;scr=0;pw=2;on=1", EthaReport.withVpn(EthaReport.withPhone(r, false, EthaReport.phoneState(false, true, true)), true))
+    }
+
+    @Test
+    fun aKeptReportIsToldThatTheNetworkHasGone() {
+        val r = "v=1;t=1;trig=search;use=REALITY-relay-FRA9-443;sw=0;l=REALITY-relay-FRA9-443:-1"
+        assertEquals("$r;net=0;scr=1;pw=0", EthaReport.netGone("$r;net=1;scr=1;pw=0"))
+        assertEquals("$r;net=0;scr=1;pw=0", EthaReport.netGone("$r;net=0;scr=1;pw=0"))
+        assertEquals("$r;scr=1;pw=0;net=0", EthaReport.netGone("$r;scr=1;pw=0"))            // it said nothing of the network
+        assertEquals("$r;net=0", EthaReport.netGone("$r;net=1"))
+        assertEquals("", EthaReport.netGone(""))
+        // only the key itself: a label that happens to hold the letters is left alone
+        assertEquals("v=1;use=subnet=1x;net=0", EthaReport.netGone("v=1;use=subnet=1x;net=1"))
     }
 }

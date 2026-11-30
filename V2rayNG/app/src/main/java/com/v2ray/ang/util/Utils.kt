@@ -531,7 +531,7 @@ object Utils {
      * The UI, the tile and the VPN service talk to each other with broadcasts inside the app's own package, from two
      * processes of one uid — which a receiver that is not exported receives on every Android. Until 3.1.0 this returned
      * RECEIVER_EXPORTED on Android 13 and later: any app on the phone could send the service its STOP or RESTART, or
-     * tell the engine the subscription had expired.
+     * tell the engine the subscription had expired. (The widget's and Tasker's receivers are closed in the manifest.)
      *
      * @return The receiver flags.
      */

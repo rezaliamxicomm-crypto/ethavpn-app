@@ -35,6 +35,20 @@ object EthaNetwork {
         false
     }
 
+    /** Whether the phone has a network of its own under the tunnel at this moment (3.1.1, for the report's `net`): any network
+     *  that offers the internet and is no VPN. Read from the system when it is asked — the service hears of a lost network only
+     *  where it has a callback (Android 9 and later, VPN mode) and only once an engine runs. null when the system cannot say. */
+    fun underlying(context: Context): Boolean? = try {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        @Suppress("DEPRECATION")
+        cm.allNetworks.any { n ->
+            val caps = cm.getNetworkCapabilities(n)
+            caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     /** Pure: the SIM's MCC-MNC from a signature on mobile data ("cell:43235" → "43235"), for the fetch's X-Etha-Carrier (2.1.2);
      *  null on Wi-Fi, anything else, or no proper digits — the box uses it only when the fetch's address says nothing. */
     fun carrier(signature: String): String? {
