@@ -299,9 +299,11 @@
                 android:value="tile" />
         </service>
         <!-- =====================Tasker===================== -->
+        <!-- 3.1.1: not exported. Tasker's plug-in door let any app on the phone start or stop the VPN with one broadcast
+             (FIRE_SETTING); SkyRay has no Tasker settings to offer. The two classes stay for the upstream code that names them. -->
         <activity
             android:name=".ui.TaskerActivity"
-            android:exported="true"
+            android:exported="false"
             android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="com.twofortyfouram.locale.intent.action.EDIT_SETTING" />
@@ -310,7 +312,7 @@
 
         <receiver
             android:name=".receiver.TaskerReceiver"
-            android:exported="true"
+            android:exported="false"
             android:process=":RunSoLibV2RayDaemon"
             tools:ignore="ExportedReceiver">
             <intent-filter>

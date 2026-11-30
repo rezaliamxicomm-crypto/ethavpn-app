@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration.UI_MODE_NIGHT_MASK
 import android.content.res.Configuration.UI_MODE_NIGHT_NO
-import android.os.Build
 import android.os.LocaleList
 import android.provider.Settings
 import android.text.Editable
@@ -527,15 +526,16 @@ object Utils {
     }
 
     /**
-     * Get the receiver flags based on the Android version.
+     * The flags the app's own receivers are registered with: never exported (3.1.1).
+     *
+     * The UI, the tile and the VPN service talk to each other with broadcasts inside the app's own package, from two
+     * processes of one uid — which a receiver that is not exported receives on every Android. Until 3.1.0 this returned
+     * RECEIVER_EXPORTED on Android 13 and later: any app on the phone could send the service its STOP or RESTART, or
+     * tell the engine the subscription had expired.
      *
      * @return The receiver flags.
      */
-    fun receiverFlags(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.RECEIVER_EXPORTED
-    } else {
-        ContextCompat.RECEIVER_NOT_EXPORTED
-    }
+    fun receiverFlags(): Int = ContextCompat.RECEIVER_NOT_EXPORTED
 
     /**
      * Check if the package is Xray.
