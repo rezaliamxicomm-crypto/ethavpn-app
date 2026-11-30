@@ -603,6 +603,7 @@
     <string name="etha_devices_bot">Open the bot</string>
     <string name="etha_update_title">Update SkyRay</string>
     <string name="etha_update_text">This version no longer works with the service. Update to keep connecting.</string>
+    <string name="etha_update_text_offline">SkyRay needs an update. Connect first: the update is downloaded through the connection.</string>
     <string name="etha_update_now">Update</string>
     <string name="etha_update_app">Update the app</string>
 </resources>

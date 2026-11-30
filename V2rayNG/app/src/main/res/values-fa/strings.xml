@@ -579,6 +579,7 @@
     <string name="etha_devices_bot">باز کردن ربات</string>
     <string name="etha_update_title">به‌روزرسانی اسکای‌ری</string>
     <string name="etha_update_text">این نسخه دیگر با سرویس کار نمی‌کند. برای ادامه‌ی اتصال به‌روزرسانی کنید.</string>
+    <string name="etha_update_text_offline">اسکای‌ری باید به‌روز شود. ابتدا متصل شوید؛ به‌روزرسانی از راه همین اتصال دریافت می‌شود.</string>
     <string name="etha_update_now">به‌روزرسانی</string>
     <string name="etha_update_app">به‌روزرسانی برنامه</string>
 </resources>

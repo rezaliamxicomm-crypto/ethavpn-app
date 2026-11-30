@@ -70,6 +70,7 @@ class HomeScreenTest {
         MmkvManager.encodeSettings(AppConfig.PREF_LANGUAGE, "auto")
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_APP_LATEST, "")
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_EXITS, "")
+        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_APP_MIN, "")          // no update screen is left standing for the next test
     }
 
     private fun onScreen(v: View): Rect {
@@ -219,6 +220,65 @@ class HomeScreenTest {
         File(out, "$tag.txt").writeText(text.joinToString("\n") + "\n")
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
+
+    /**
+     * 3.1.1: the update screen on a phone whose VPN is down (the emulator's is) — "connect first", and a Connect button beside
+     * Update, both whole and apart; photographed for the operator. The screen with the VPN up is the one of before (its one
+     * button, its old text): the form is changed in place when the VPN's state arrives, which no emulator here can show.
+     */
+    private fun updateScreen(name: String, language: String, title: String, body: String, connect: String, update: String) {
+        val tag = "$name-api${Build.VERSION.SDK_INT}"
+        MmkvManager.encodeSettings(AppConfig.PREF_LANGUAGE, language)
+        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_APP_MIN, "android=99.0.0;ios=99.0.0")
+        val text = ArrayList<String>()
+        val problems = ArrayList<String>()
+        try {
+            ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+                SystemClock.sleep(2_000)
+                inst.waitForIdleSync()
+                scenario.onActivity { a ->
+                    val dialog = a.updateScreen()
+                    text.add("The update screen in '$language', the VPN down; Android API ${Build.VERSION.SDK_INT}")
+                    if (dialog == null) {
+                        problems.add("the update screen is not up though the box's lowest version is above this build")
+                        return@onActivity
+                    }
+                    val message = dialog.findViewById<TextView>(android.R.id.message)?.text?.toString().orEmpty()
+                    val heading = dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.text?.toString().orEmpty()
+                    val go = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)
+                    val up = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                    text.add("   title '$heading'")
+                    text.add("   text '$message'")
+                    if (heading != title) problems.add("the title says '$heading', not '$title'")
+                    if (message != body) problems.add("the text says '$message', not '$body'")
+                    for ((what, button, label) in listOf(Triple("Connect", go, connect), Triple("Update", up, update))) {
+                        if (button == null || !button.isShown) { problems.add("the $what button is not shown"); continue }
+                        val r = onScreen(button); val seenAs = seen(button)
+                        text.add("   $what button ${r.toShortString()}: '${button.text}'")
+                        if (!button.text.toString().equals(label, ignoreCase = true)) problems.add("the $what button says '${button.text}', not '$label'")
+                        if (seenAs.width() != r.width() || seenAs.height() != r.height()) problems.add("the $what button is cut off")
+                        if (!button.isEnabled || !button.hasOnClickListeners()) problems.add("the $what button takes no tap")
+                    }
+                    if (go != null && up != null && go.isShown && up.isShown && Rect.intersects(onScreen(go), onScreen(up))) problems.add("the two buttons lie on each other")
+                    if (dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.isShown == true) problems.add("a third button is shown")
+                }
+                shot(tag)
+            }
+        } catch (e: Throwable) {
+            problems.add("the test itself failed: $e")
+        }
+        text.add(if (problems.isEmpty()) "RESULT: the update screen offers Connect while the VPN is down" else "RESULT: FAILED\n   " + problems.joinToString("\n   "))
+        File(out, "$tag.txt").writeText(text.joinToString("\n") + "\n")
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    @Test
+    fun theUpdateScreenOffersConnectInEnglish() = updateScreen("update-en", "en", "Update SkyRay",
+        "SkyRay needs an update. Connect first: the update is downloaded through the connection.", "Connect", "Update")
+
+    @Test
+    fun theUpdateScreenOffersConnectInFarsi() = updateScreen("update-fa", "fa", "به‌روزرسانی اسکای‌ری",
+        "اسکای‌ری باید به‌روز شود. ابتدا متصل شوید؛ به‌روزرسانی از راه همین اتصال دریافت می‌شود.", "اتصال", "به‌روزرسانی")
 
     @Test
     fun englishWithAnUpdate() = look("home-en-update", "en", "android=9.9.9;ios=9.9.9;play=9.9.9", true, "Refetch", "Refetched", "Update the app")

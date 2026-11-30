@@ -600,6 +600,7 @@
     <string name="etha_devices_bot">Открыть бота</string>
     <string name="etha_update_title">Обновите SkyRay</string>
     <string name="etha_update_text">Эта версия больше не работает с сервисом. Обновите, чтобы подключаться дальше.</string>
+    <string name="etha_update_text_offline">SkyRay нужно обновить. Сначала подключитесь: обновление загружается через соединение.</string>
     <string name="etha_update_now">Обновить</string>
     <string name="etha_update_app">Обновить приложение</string>
 </resources>

@@ -102,7 +102,7 @@ class HomeActivity : HelperBaseActivity() {
     private var exitWatchedAt = 0L
     private var sheet: BottomSheetDialog? = null
     private var sheetSelected = ""
-    private var updateShown = false
+    private var updateDialog: AlertDialog? = null   // the update screen while it is up (3.1.1: its form follows the VPN's state)
     private var exitFetchQueued = false   // a choice made while a fetch was running: one follow-up fetch that carries it (3.0.0 audit)
     private var exitChosen: String? = null   // the last choice, until the box has answered: a word when it was not applied
     private var measureStartedAt = 0L     // the sheet's "measuring…" turns to "unavailable" after ten seconds without an answer
@@ -119,6 +119,7 @@ class HomeActivity : HelperBaseActivity() {
         } else {
             connecting = false
             render()
+            maybeShowUpdate()
         }
     }
     private val requestActivityLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -184,6 +185,7 @@ class HomeActivity : HelperBaseActivity() {
         mainViewModel.isRunning.observe(this) { running ->
             rateOnLatency = running && connecting   // the customer's own Connect, not the state found on opening
             connecting = false
+            maybeShowUpdate()                       // 3.1.1: the update screen follows the VPN's state, and is back after a connect made past it
             if (!running) {
                 searching = false; outage = false; expired = false; testing = false; latencyMs = 0L; latencyAt = 0L; outcome = 0
                 exitDown = false; exitFails = 0; exitWatchedAt = 0L   // the red state belongs to a connection; the next one is judged afresh
@@ -262,6 +264,7 @@ class HomeActivity : HelperBaseActivity() {
     }
 
     override fun onDestroy() {
+        updateDialog?.dismiss()
         sheet?.dismiss()
         pulse?.cancel()
         super.onDestroy()
@@ -538,6 +541,7 @@ class HomeActivity : HelperBaseActivity() {
         if (MmkvManager.getSelectServer().isNullOrEmpty()) {
             connecting = false
             render()
+            maybeShowUpdate()
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING)) {
@@ -554,6 +558,7 @@ class HomeActivity : HelperBaseActivity() {
             if (connecting) {
                 connecting = false
                 render()
+                maybeShowUpdate()
             }
         }
     }
@@ -868,16 +873,48 @@ class HomeActivity : HelperBaseActivity() {
             .create().also { it.show() }
     }
 
-    /** The update screen (3.0.0): the box says this version is below what the service supports (X-Etha-App-Min); one way out, the store. */
+    /**
+     * The update screen (3.0.0): the box's lowest Android version is above this build (X-Etha-App-Min). It cannot be closed and comes back whenever
+     * the app comes to the front.
+     *
+     * 3.1.1 — a way past it to Connect. Until 3.1.0 its one button was "Update", and the screen stood in front of Connect: a
+     * phone that was not connected when it was told could not connect from the app — and the update itself comes through
+     * the connection (the direct build's download says "Connect first"; Google Play does not load in Iran without one). Of
+     * the 19 Android phones of paying subscriptions still below 3.1.0 two days after it was forced, six had carried until
+     * the day they were told and nothing since. While the VPN is down the screen now says "connect first" and has a Connect
+     * button beside Update; it steps aside while that connect is on its way and is back with its outcome — connected, as
+     * the screen it always was.
+     */
     private fun maybeShowUpdate() {
-        if (updateShown || isFinishing || !Exits.updateDue()) return
-        updateShown = true
-        AlertDialog.Builder(this)
+        if (isFinishing || isDestroyed || !Exits.updateDue()) return
+        val running = mainViewModel.isRunning.value == true
+        if (!running && connecting) return                 // the customer's own Connect is on its way: back with its outcome
+        updateDialog?.takeIf { it.isShowing }?.let { updateForm(it, running); return }
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.etha_update_title)
             .setMessage(R.string.etha_update_text)
             .setCancelable(false)
-            .setPositiveButton(R.string.etha_update_now) { _, _ -> Updates.open(this); updateShown = false }
+            .setPositiveButton(R.string.etha_update_now) { _, _ -> Updates.open(this) }
+            .setNeutralButton(R.string.etha_connect) { _, _ -> connectPastUpdate() }
             .show()
+        updateDialog = dialog
+        updateForm(dialog, running)
+    }
+
+    /** The screen's two forms, changed in place (the state of the VPN arrives a moment after the screen): connected — the text
+     *  and the one button of before; not connected — "connect first", and Connect beside Update. */
+    private fun updateForm(dialog: AlertDialog, running: Boolean) {
+        dialog.setMessage(getString(if (running) R.string.etha_update_text else R.string.etha_update_text_offline))
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.isVisible = !running
+    }
+
+    /** The update screen while it is up: for the screen test (HomeScreenTest), which reads its text and its buttons. */
+    fun updateScreen(): AlertDialog? = updateDialog?.takeIf { it.isShowing }
+
+    /** Connect, from the update screen. Whatever does not start a connect (no subscription, no line) brings the screen back. */
+    private fun connectPastUpdate() {
+        if (mainViewModel.isRunning.value != true) onConnectClick()
+        if (!connecting) maybeShowUpdate()
     }
 
     /** "Update the app" (3.1.0, the operator's design): a small frosted button at the start of the toolbar, in the app name's
