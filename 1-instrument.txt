@@ -1,0 +1,24 @@
+
+com.v2ray.ang.ServersSheetTest:...
+com.v2ray.ang.HomeScreenTest:
+Error in theUpdateScreenOffersConnectInFarsi(com.v2ray.ang.HomeScreenTest):
+java.lang.AssertionError: Connect is offered before the VPN is known to be down
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.v2ray.ang.HomeScreenTest.updateScreen(HomeScreenTest.kt:280)
+	at com.v2ray.ang.HomeScreenTest.theUpdateScreenOffersConnectInFarsi(HomeScreenTest.kt:288)
+....
+
+Time: ۶۷٫۲۱۶
+There was 1 failure:
+1) theUpdateScreenOffersConnectInFarsi(com.v2ray.ang.HomeScreenTest)
+java.lang.AssertionError: Connect is offered before the VPN is known to be down
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.v2ray.ang.HomeScreenTest.updateScreen(HomeScreenTest.kt:280)
+	at com.v2ray.ang.HomeScreenTest.theUpdateScreenOffersConnectInFarsi(HomeScreenTest.kt:288)
+
+FAILURES!!!
+Tests run: 8,  Failures: 1
+
+
