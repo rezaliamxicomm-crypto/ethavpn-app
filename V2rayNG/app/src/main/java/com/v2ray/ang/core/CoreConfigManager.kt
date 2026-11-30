@@ -13,6 +13,7 @@ import com.v2ray.ang.enums.BalancerStrategyType
 import com.v2ray.ang.enums.CoreResolvedType
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isNotNullEmpty
+import com.v2ray.ang.handler.EngineCounters
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.HttpUtil
@@ -64,12 +65,9 @@ object CoreConfigManager {
             val configContext = CoreConfigContextBuilder.buildForLines(context, guids)
                 ?: return ConfigResult(status = false, guid = guids.firstOrNull().orEmpty(), errorMessage = "No line to build a config from")
             val v2rayConfig = buildUnifiedConfig(configContext)
-            val policy = v2rayConfig.policy ?: V2rayConfig.PolicyBean(levels = emptyMap())
-            val system = (policy.system as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }?.toMutableMap() ?: mutableMapOf()
-            system["statsInboundUplink"] = true
-            system["statsInboundDownlink"] = true
-            policy.system = system
-            v2rayConfig.policy = policy
+            // 3.1.1: the engine's counters — the `stats` object too, which the speed display's switch takes out (EngineCounters:
+            // until 3.1.0 only the policy's flags were put back, and the engine read 0,0 on every phone without the display)
+            EngineCounters.ensure(v2rayConfig)
             return toConfigResult(configContext, v2rayConfig)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to get the V2ray config for the lines", e)
