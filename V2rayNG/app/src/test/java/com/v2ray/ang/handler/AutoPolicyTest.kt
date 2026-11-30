@@ -51,15 +51,55 @@ class AutoPolicyTest {
         assertNull(p.target("clean1", lines, pinned = false))
     }
 
+    private fun sample(at: Long, demand: Long, sent: Long, back: Long) = AutoPolicy.StallSample(at, demand, sent, back)
+
     @Test
-    fun aStallIsBytesOutAndNoneBackOverTheWindow() {
+    fun aStallIsTheLineTakingBytesAndGivingNoneBackOverTheWindow() {
         val t0 = 1_000_000L
-        val s = listOf(Triple(t0, 1000L, 5000L), Triple(t0 + 4000, 4000L, 5000L), Triple(t0 + 8000, 9000L, 5000L))
-        assertTrue(p.stalled(s, t0 + 8000))
-        assertFalse(p.stalled(s, t0 + 3000))                                             // the window is not full yet
-        assertFalse(p.stalled(listOf(Triple(t0, 1000L, 5000L), Triple(t0 + 8000, 1500L, 5000L)), t0 + 8000))   // too little went out
-        assertFalse(p.stalled(listOf(Triple(t0, 1000L, 5000L), Triple(t0 + 8000, 9000L, 5100L)), t0 + 8000))   // something came back
-        assertFalse(p.stalled(listOf(Triple(t0, 1000L, 5000L)), t0 + 8000))
+        // the line in use wrote 8000 bytes to its server in eight seconds and read nothing
+        val s = listOf(sample(t0, 1000, 1000, 5000), sample(t0 + 4000, 4000, 4000, 5000), sample(t0 + 8000, 9000, 9000, 5000))
+        assertEquals(AutoPolicy.Stall.STALLED, p.stall(s, t0 + 8000))
+        assertEquals(AutoPolicy.Stall.NONE, p.stall(s, t0 + 3000))                                                    // the window is not full yet
+        assertEquals(AutoPolicy.Stall.NONE, p.stall(listOf(sample(t0, 1000, 1000, 5000), sample(t0 + 8000, 1500, 1500, 5000)), t0 + 8000))   // too little went out
+        assertEquals(AutoPolicy.Stall.NONE, p.stall(listOf(sample(t0, 1000, 1000, 5000), sample(t0 + 8000, 9000, 9000, 5001)), t0 + 8000))   // one byte came back
+        assertEquals(AutoPolicy.Stall.NONE, p.stall(listOf(sample(t0, 1000, 1000, 5000)), t0 + 8000))
+        assertEquals(AutoPolicy.Stall.NONE, p.stall(emptyList(), t0 + 8000))
+    }
+
+    @Test
+    fun thePhoneAskingAndTheLineSilentOnlyHasTheLineLookedAt() {
+        val t0 = 1_000_000L
+        // new connections that never come up: the phone's apps sent 6000 bytes, the line wrote none of it and read nothing
+        val knock = listOf(sample(t0, 1000, 700, 5000), sample(t0 + 5000, 7000, 700, 5000))
+        val wide = AutoPolicy(stallOn = 2)
+        assertEquals(AutoPolicy.Stall.PROBE, wide.stall(knock, t0 + 5000))
+        assertEquals(AutoPolicy.Stall.NONE, p.stall(knock, t0 + 5000))                 // as shipped, only what was taken and not answered counts
+        // …but any byte back is the line carrying: nothing
+        assertEquals(AutoPolicy.Stall.NONE, wide.stall(listOf(sample(t0, 1000, 700, 5000), sample(t0 + 5000, 7000, 700, 5040)), t0 + 5000))
+        // what the line itself took and did not answer outranks the phone's side
+        assertEquals(AutoPolicy.Stall.STALLED, wide.stall(listOf(sample(t0, 1000, 700, 5000), sample(t0 + 5000, 7000, 2800, 5000)), t0 + 5000))
+        // too little demand
+        assertEquals(AutoPolicy.Stall.NONE, wide.stall(listOf(sample(t0, 1000, 700, 5000), sample(t0 + 5000, 3000, 700, 5000)), t0 + 5000))
+    }
+
+    @Test
+    fun theBoxCanQuietTheDetectorOfThisVersion() {
+        val t0 = 1_000_000L
+        val stalled = listOf(sample(t0, 0, 0, 0), sample(t0 + 5000, 9000, 9000, 0))
+        val knock = listOf(sample(t0, 0, 0, 0), sample(t0 + 5000, 9000, 0, 0))
+        assertEquals(1, AutoPolicy.DEFAULT.stallOn)
+        assertEquals(AutoPolicy.Stall.STALLED, AutoPolicy.DEFAULT.stall(stalled, t0 + 5000))
+        assertEquals(AutoPolicy.Stall.NONE, AutoPolicy.DEFAULT.stall(knock, t0 + 5000))
+        val wide = AutoPolicy.parse("stallon=2")
+        assertEquals(AutoPolicy.Stall.STALLED, wide.stall(stalled, t0 + 5000))
+        assertEquals(AutoPolicy.Stall.PROBE, wide.stall(knock, t0 + 5000))
+        val off = AutoPolicy.parse("stallon=0")
+        assertEquals(AutoPolicy.Stall.NONE, off.stall(stalled, t0 + 5000))
+        assertEquals(AutoPolicy.Stall.NONE, off.stall(knock, t0 + 5000))
+        assertEquals(2, AutoPolicy.parse("stallon=9").stallOn); assertEquals(0, AutoPolicy.parse("stallon=-4").stallOn)
+        assertEquals(1, AutoPolicy.parse("stallon=x").stallOn)
+        // the window follows the header's `stall`, as before
+        assertEquals(AutoPolicy.Stall.NONE, AutoPolicy.parse("stall=10").stall(stalled, t0 + 5000))
     }
 
     @Test

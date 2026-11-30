@@ -56,7 +56,7 @@ jobs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ github.workspace }}/libs
-        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh') }}
+        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh', 'ci/hev-payload-stats.patch') }}
 
     - name: Build libhevtun
       if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
@@ -68,7 +68,7 @@ jobs:
       uses: actions/cache/save@v6
       with:
         path: ${{ github.workspace }}/libs
-        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh') }}
+        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh', 'ci/hev-payload-stats.patch') }}
 
     - name: Copy libhevtun
       run: |
@@ -124,7 +124,7 @@ jobs:
         # Auto's core side, vetted and tested against this very core before it is bound in
         gofmt -l libv2ray_auto.go libv2ray_auto_test.go | tee /dev/stderr | { ! grep -q .; }
         go vet .
-        go test -count=1 -run 'TestMeasureOutbounds|TestSplitTags' .
+        go test -count=1 -run 'TestMeasureOutbounds|TestSplitTags|TestTheCoresCounters' .
         mkdir -p ../V2rayNG/app/libs
         gomobile bind -v -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o ../V2rayNG/app/libs/libv2ray.aar ./
         unzip -l ../V2rayNG/app/libs/libv2ray.aar | grep -E 'classes.jar|libgojni.so|geoip.dat|geosite.dat'
@@ -334,11 +334,37 @@ jobs:
     - name: The NDK's path as the build job names it (the caches' keys carry it; nothing native is compiled here)
       run: echo "NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> $GITHUB_ENV
 
+    # As with the Go library below: a push that changes the tunnel's inputs (compile-hevtun.sh, ci/hev-payload-stats.patch)
+    # finds no such cache yet when this job starts beside the build job: it waits for it instead of failing.
     - name: Restore cached libhevtun
+      id: hev-a
       uses: actions/cache/restore@v6
       with:
         path: ${{ github.workspace }}/libs
-        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh') }}
+        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh', 'ci/hev-payload-stats.patch') }}
+
+    - name: The tunnel's inputs changed with this push — wait for the build job's library
+      if: steps.hev-a.outputs.cache-hit != 'true'
+      run: sleep 330
+
+    - name: Restore cached libhevtun (second look)
+      id: hev-b
+      if: steps.hev-a.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ github.workspace }}/libs
+        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh', 'ci/hev-payload-stats.patch') }}
+
+    - name: Wait once more for the build job's tunnel library
+      if: steps.hev-a.outputs.cache-hit != 'true' && steps.hev-b.outputs.cache-hit != 'true'
+      run: sleep 300
+
+    - name: Restore cached libhevtun (third look)
+      if: steps.hev-a.outputs.cache-hit != 'true' && steps.hev-b.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ github.workspace }}/libs
+        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh', 'ci/hev-payload-stats.patch') }}
         fail-on-cache-miss: true
 
     - name: Copy libhevtun

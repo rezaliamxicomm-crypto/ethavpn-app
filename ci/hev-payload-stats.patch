@@ -1,0 +1,137 @@
+diff -ruN a/src/hev-jni.c b/src/hev-jni.c
+--- a/src/hev-jni.c	2026-11-30 12:54:36.661032772 +0000
++++ b/src/hev-jni.c	2026-11-30 12:54:49.994116511 +0000
+@@ -21,6 +21,9 @@
+ 
+ #include "hev-jni.h"
+ 
++/* SkyRay: the sessions' payload bytes (hev-socks5-tunnel.c) */
++void hev_socks5_tunnel_stats_app (size_t *tx_bytes, size_t *rx_bytes);
++
+ /* clang-format off */
+ #ifndef PKGNAME
+ #define PKGNAME hev/htproxy
+@@ -152,17 +155,22 @@
+ native_get_stats (JNIEnv *env, jobject thiz)
+ {
+     size_t tx_packets, rx_packets, tx_bytes, rx_bytes;
++    size_t app_tx_bytes, app_rx_bytes;
+     jlongArray res;
+-    jlong array[4];
++    jlong array[6];
+ 
+     hev_socks5_tunnel_stats (&tx_packets, &tx_bytes, &rx_packets, &rx_bytes);
++    hev_socks5_tunnel_stats_app (&app_tx_bytes, &app_rx_bytes);
+     array[0] = tx_packets;
+     array[1] = tx_bytes;
+     array[2] = rx_packets;
+     array[3] = rx_bytes;
++    /* SkyRay: the sessions' payload, after the four upstream returns */
++    array[4] = app_tx_bytes;
++    array[5] = app_rx_bytes;
+ 
+-    res = (*env)->NewLongArray (env, 4);
+-    (*env)->SetLongArrayRegion (env, res, 0, 4, array);
++    res = (*env)->NewLongArray (env, 6);
++    (*env)->SetLongArrayRegion (env, res, 0, 6, array);
+ 
+     return res;
+ }
+diff -ruN a/src/hev-socks5-session-tcp.c b/src/hev-socks5-session-tcp.c
+--- a/src/hev-socks5-session-tcp.c	2026-11-30 12:54:36.653032721 +0000
++++ b/src/hev-socks5-session-tcp.c	2026-11-30 12:54:36.687032935 +0000
+@@ -68,6 +68,7 @@
+             else
+                 res = -1;
+         } else {
++            hev_socks5_tunnel_stats_app_add (s, 0);
+             hev_task_mutex_lock (self->mutex);
+             self->queue = pbuf_free_header (self->queue, s);
+             if (self->pcb)
+@@ -98,6 +99,7 @@
+             else
+                 res = -1;
+         } else {
++            hev_socks5_tunnel_stats_app_add (0, s);
+             hev_ring_buffer_write_finish (self->buffer, s);
+         }
+     } else {
+diff -ruN a/src/hev-socks5-session-udp.c b/src/hev-socks5-session-udp.c
+--- a/src/hev-socks5-session-udp.c	2026-11-30 12:54:36.657032746 +0000
++++ b/src/hev-socks5-session-udp.c	2026-11-30 12:54:36.688032941 +0000
+@@ -99,6 +99,7 @@
+         frame = container_of (node, HevSocks5UDPFrame, node);
+         buf = frame->data;
+ 
++        hev_socks5_tunnel_stats_app_add (buf->len, 0);
+         hev_list_del (&self->frame_list, node);
+         hev_free (frame);
+         pbuf_free (buf);
+@@ -151,6 +152,7 @@
+             LOG_D ("%p socks5 session udp fwd b buf", self);
+             return -1;
+         }
++        hev_socks5_tunnel_stats_app_add (0, msgv[i].len);
+ 
+         hev_task_mutex_lock (self->mutex);
+         err = udp_sendfrom (self->pcb, b, &saddr, port);
+diff -ruN a/src/hev-socks5-tunnel.c b/src/hev-socks5-tunnel.c
+--- a/src/hev-socks5-tunnel.c	2026-11-30 12:54:36.646032677 +0000
++++ b/src/hev-socks5-tunnel.c	2026-11-30 12:54:36.687032935 +0000
+@@ -49,6 +49,12 @@
+ static size_t stat_rx_packets;
+ static size_t stat_tx_bytes;
+ static size_t stat_rx_bytes;
++/* SkyRay: the sessions' payload — what the apps sent, handed to the SOCKS5
++ * server, and what was read from it for them. The packet counters above also
++ * count this stack's own TCP answers (every ACK and SYN-ACK is a packet to the
++ * app), so "nothing came back" cannot be read from them. */
++static size_t stat_app_tx_bytes;
++static size_t stat_app_rx_bytes;
+ 
+ static struct netif netif;
+ static struct tcp_pcb *tcp;
+@@ -665,6 +671,8 @@
+     stat_rx_packets = 0;
+     stat_tx_bytes = 0;
+     stat_rx_bytes = 0;
++    stat_app_tx_bytes = 0;
++    stat_app_rx_bytes = 0;
+ }
+ 
+ int
+@@ -725,3 +733,20 @@
+     if (rx_bytes)
+         *rx_bytes = stat_rx_bytes;
+ }
++
++void
++hev_socks5_tunnel_stats_app_add (size_t tx_bytes, size_t rx_bytes)
++{
++    stat_app_tx_bytes += tx_bytes;
++    stat_app_rx_bytes += rx_bytes;
++}
++
++void
++hev_socks5_tunnel_stats_app (size_t *tx_bytes, size_t *rx_bytes)
++{
++    if (tx_bytes)
++        *tx_bytes = stat_app_tx_bytes;
++
++    if (rx_bytes)
++        *rx_bytes = stat_app_rx_bytes;
++}
+diff -ruN a/src/hev-socks5-tunnel.h b/src/hev-socks5-tunnel.h
+--- a/src/hev-socks5-tunnel.h	2026-11-30 12:54:36.650032702 +0000
++++ b/src/hev-socks5-tunnel.h	2026-11-30 12:54:36.687032935 +0000
+@@ -21,6 +21,10 @@
+ void hev_socks5_tunnel_stats (size_t *tx_packets, size_t *tx_bytes,
+                               size_t *rx_packets, size_t *rx_bytes);
+ 
++/* SkyRay: the sessions' payload bytes (see hev-socks5-tunnel.c) */
++void hev_socks5_tunnel_stats_app_add (size_t tx_bytes, size_t rx_bytes);
++void hev_socks5_tunnel_stats_app (size_t *tx_bytes, size_t *rx_bytes);
++
+ void hev_socks5_tunnel_update_session (HevListNode *node);
+ 
+ #endif /* __HEV_SOCKS5_TUNNEL_H__ */

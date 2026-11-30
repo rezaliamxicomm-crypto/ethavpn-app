@@ -20,6 +20,7 @@ import com.v2ray.ang.handler.LineHealth
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SearchFetch
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.service.TProxyService
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.MessageUtil
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +56,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   - moves (AutoDecision): the first pass corrects a cold pick once, for a line clearly better; steady state moves only
  *     for a lead that persists over two pass ends (or is twice the margin), never within the dwell; a manual test by the
  *     margin alone. A change of line moves new connections only and cuts nothing that is open;
- *   - failover (3.1.0): a stall (bytes out, none back for stallSec) or a failed full-window probe of the line in use
+ *   - failover (3.1.0): a stall (the phone's apps sent bytes and none came back for stallSec — read from the tunnel's own
+ *     payload counters since 3.1.1, AutoPolicy.stall) or a failed full-window probe of the line in use
  *     probes it together with up to three backups in other ranges (Backups) within failoverMs; the line in use answering
  *     means nothing happens (and the alarm rests a minute: an upload has no downlink); it failing and a backup answering
  *     moves new connections at once — the fastest that answered, pulled after the move, the next one when it carries
@@ -123,6 +125,12 @@ class EthaAuto(
     private val byLabel = HashMap<String, String>().also { m -> for (l in lines) m.putIfAbsent(labels.getValue(l.guid), l.guid) }
     @Volatile private var netGone = false                 // 3.1.1: the phone's own network is gone (onNetworkLost): said in every report until one is back
     private val inboundTag = if (SettingsManager.isVpnMode() && !SettingsManager.isUsingHevTun()) "tun" else "socks"
+    // 3.1.1: where the phone's traffic is read from. With the hev tunnel (the default) its own payload counters
+    // (TProxyService.payload): what the apps sent and what came back for them, counted as it passes. The core's inbound
+    // counters, read until 3.1.0, are no measure of a line: the SOCKS inbound counts its own replies to every new connection
+    // as bytes back, and on Android a connection the core splices is counted only when it ends (autoctl's test of it). They
+    // stay the source in the other modes, for the clocks and the rate alone — no stall is read from them.
+    private val hevTun = SettingsManager.isVpnMode() && SettingsManager.isUsingHevTun()
     private val servers = lines.associate { it.guid to MmkvManager.decodeServerConfig(it.guid)?.server }   // each line's address: the failover's backups come from other ranges (3.1.0)
 
     @Volatile var current: String = start
@@ -138,7 +146,7 @@ class EthaAuto(
     @Volatile private var network = network
     private var health = LineHealth.decode(MmkvManager.decodeSettingsString(AppConfig.PREF_ETHA_LINE_HEALTH + network))
     @Volatile private var hint: Hint? = Hint.parse(MmkvManager.decodeSettingsString(AppConfig.PREF_ETHA_HINT))
-    private val samples = ArrayDeque<Triple<Long, Long, Long>>()  // wall time, bytes up, bytes down (the stall detector)
+    private val samples = ArrayDeque<Triple<Long, Long, Long>>()  // wall time, bytes up, bytes down: the clocks, the rate, the stall detector
     private val rateSamples = ArrayDeque<Pair<Long, Long>>()      // monotonic time, bytes down (the rate window)
     @Volatile private var passRateKbps = 0L
     @Volatile private var lastTrafficAt = mono()
@@ -343,8 +351,12 @@ class EthaAuto(
                 if (!told || held) { confirmLocked(); return }
             }
         }
-        val stalled = synchronized(samples) { policy.stalled(samples.toList(), System.currentTimeMillis()) }
-        if (stalled && !searching && now >= stallQuietUntil) {
+        // the stall detector: only on the tunnel's payload counters — what the apps sent is the demand and what the line took
+        // (StallSample's demand and sent are one number here), what came back for them is "back"
+        val stalled = hevTun && !searching && now >= stallQuietUntil && synchronized(samples) {
+            policy.stall(samples.map { AutoPolicy.StallSample(it.first, it.second, it.second, it.third) }, System.currentTimeMillis())
+        } != AutoPolicy.Stall.NONE
+        if (stalled) {
             stallQuietUntil = now + STALL_PROBE_GAP_MS
             LogUtil.w(AppConfig.TAG, "Auto: bytes out and none back for ${policy.stallSec} s on ${nameOf(current)}")
             failoverLocked("stall")
@@ -381,13 +393,26 @@ class EthaAuto(
 
     /** The counters every tick: traffic (the idle and warm clocks, the stall detector) and the download rate window. */
     private fun sampleTraffic(now: Long) {
-        val parts = try { controller.inboundTraffic(inboundTag).split(',') } catch (_: Exception) { return }
-        val up = parts.getOrNull(0)?.toLongOrNull() ?: return
-        val down = parts.getOrNull(1)?.toLongOrNull() ?: return
+        val up: Long
+        val down: Long
+        if (hevTun) {
+            val payload = TProxyService.payload() ?: return
+            up = payload[0]; down = payload[1]
+        } else {
+            val parts = try { controller.inboundTraffic(inboundTag).split(',') } catch (_: Exception) { return }
+            up = parts.getOrNull(0)?.toLongOrNull() ?: return
+            down = parts.getOrNull(1)?.toLongOrNull() ?: return
+        }
+        val wall = System.currentTimeMillis()
         synchronized(samples) {
             val last = samples.lastOrNull()
+            // a tick that came late (the phone dozed, the loop slept), a clock set back, or counters begun again (another
+            // tunnel): nothing is read across it — no stall, no rate
+            if (last != null && (wall - last.first > SAMPLE_GAP_MS || wall < last.first || up < last.second || down < last.third)) {
+                samples.clear(); rateSamples.clear()
+            }
             if (last != null && (up != last.second || down != last.third)) lastTrafficAt = now
-            samples.addLast(Triple(System.currentTimeMillis(), up, down))
+            samples.addLast(Triple(wall, up, down))
             while (samples.size > SAMPLES_KEPT) samples.removeFirst()
             rateSamples.addLast(now to down)
             while (rateSamples.isNotEmpty() && now - rateSamples.first().first > RATE_WINDOW_MS + TICK_MS) rateSamples.removeFirst()
@@ -1263,6 +1288,7 @@ class EthaAuto(
         private const val TICK_MS = 1_000L
         private const val SAMPLES_KEPT = 32
         private const val STALL_PROBE_GAP_MS = 10_000L
+        private const val SAMPLE_GAP_MS = 3_000L               // a tick this late was a sleeping loop: the samples begin again
         private const val STALL_FALSE_ALARM_REST_MS = 60_000L
         private const val NETWORK_SETTLE_MS = 5_000L           // 15 s until 2.1.0; Connect itself no longer counts as a change
         private const val START_DELAY_MS = 2_000L              // the first probe after Connect waits for the tunnel to settle

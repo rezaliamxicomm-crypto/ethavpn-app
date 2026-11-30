@@ -18,6 +18,18 @@ trap 'echo -e "Aborted, error $? in command: $BASH_COMMAND"; trap ERR; clear_tmp
 
 ABIS="armeabi-v7a arm64-v8a x86 x86_64"
 
+# SkyRay (3.1.1): the tunnel counts its sessions' payload — what the apps sent and what came back for them — beside its
+# packet counters, which also count this stack's own TCP answers and so cannot tell a line that carries nothing
+# (ci/hev-payload-stats.patch; read through TProxyGetStats' fifth and sixth number). Applied to the submodule's working
+# tree for this build; a tree that has it already is left as it is.
+if git -C "$__dir/hev-socks5-tunnel" apply --reverse --check "$__dir/ci/hev-payload-stats.patch" 2>/dev/null; then
+  echo "hev: the payload counters are in already"
+else
+  git -C "$__dir/hev-socks5-tunnel" apply "$__dir/ci/hev-payload-stats.patch"
+  echo "hev: the payload counters are patched in"
+fi
+grep -q 'hev_socks5_tunnel_stats_app' "$__dir/hev-socks5-tunnel/src/hev-jni.c"
+
 mkdir -p "$TMPDIR/jni"
 pushd "$TMPDIR"
 

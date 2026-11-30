@@ -34,6 +34,21 @@ class TProxyService(
         init {
             System.loadLibrary("hev-socks5-tunnel")
         }
+
+        /**
+         * The tunnel's sessions' payload as it stands (3.1.1; ci/hev-payload-stats.patch): the bytes the phone's apps sent,
+         * handed to the core, and the bytes the core gave back for them — [up, down], counted as they pass and begun again
+         * with each tunnel. What Auto reads the phone's traffic from: its idle and warm clocks, the rate it reports, its stall
+         * detector. The core's own counters cannot serve: its inbound counts its SOCKS replies as bytes back, and on Android
+         * a connection the core splices is counted only when it ends. null when the library does not carry the counters or
+         * cannot be asked.
+         */
+        @JvmStatic
+        fun payload(): LongArray? = try {
+            TProxyGetStats()?.takeIf { it.size >= 6 }?.let { longArrayOf(it[4], it[5]) }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /**

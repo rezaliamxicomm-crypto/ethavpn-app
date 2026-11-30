@@ -2,14 +2,20 @@ package libv2ray
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	core "github.com/xtls/xray-core/core"
+	corestats "github.com/xtls/xray-core/features/stats"
+	coreserial "github.com/xtls/xray-core/infra/conf/serial"
 )
 
 // A throw-away core with two live outbounds and one dead: the forced-outbound measurement tells them apart, and the
@@ -198,4 +204,165 @@ func parsePull(t *testing.T, out string) (int64, int64, string) {
 		t.Fatalf("a pull's result starts with two numbers: %q", out)
 	}
 	return got, ms, parts[2]
+}
+
+// Why Auto does not read a stall from the core's counters (3.1.1) — held against the real core, so that nobody takes
+// InboundTraffic for a measure of a line again. A core with a SOCKS inbound (what the tunnel feeds) and a "line"; one server
+// that reads and never answers — a line the network has cut: it takes the connection and gives nothing back — and one that
+// echoes. Three things are shown:
+//   - the inbound's downlink grows on the line that answered nothing: it counts the inbound's own SOCKS replies;
+//   - on Linux and Android the line's downlink does not grow while an answered connection is open: the core splices such a
+//     connection and counts it when it ends;
+//   - what the phone sent is counted as it passes, on the inbound and on the line.
+//
+// Until 3.1.0 "bytes up and none down" was read from the inbound's two counters; where they were on, every alarm was false.
+// The app reads the tunnel's own payload counters instead (ci/hev-payload-stats.patch, TProxyService.payload).
+func TestTheCoresCountersAreNoMeasureOfALine(t *testing.T) {
+	listen := func() net.Listener {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	port := func(l net.Listener) int { return l.Addr().(*net.TCPAddr).Port }
+	serve := func(l net.Listener, echo bool) {
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				go func(c net.Conn) {
+					defer c.Close()
+					if echo {
+						_, _ = io.Copy(c, c)
+					} else {
+						_, _ = io.Copy(io.Discard, c)
+					}
+				}(c)
+			}
+		}()
+	}
+	silent, echo := listen(), listen()
+	defer silent.Close()
+	defer echo.Close()
+	serve(silent, false)
+	serve(echo, true)
+	socks := listen()
+	socksPort := port(socks)
+	socks.Close()
+
+	config := fmt.Sprintf(`{
+	  "log": {"loglevel": "warning"},
+	  "stats": {},
+	  "policy": {"system": {"statsInboundUplink": true, "statsInboundDownlink": true, "statsOutboundUplink": true, "statsOutboundDownlink": true}},
+	  "inbounds": [{"tag": "socks", "protocol": "socks", "listen": "127.0.0.1", "port": %d, "settings": {"auth": "noauth"}}],
+	  "outbounds": [{"tag": "line-a", "protocol": "freedom"}]
+	}`, socksPort)
+	cfg, err := coreserial.LoadJSONConfig(strings.NewReader(config))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := core.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inst.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	sm, ok := inst.GetFeature(corestats.ManagerType()).(corestats.Manager)
+	if !ok || sm == nil {
+		t.Fatal("the core has no stats manager")
+	}
+	inUp := func() int64 { return counterValue(sm, "inbound>>>socks>>>traffic>>>uplink") }
+	inDown := func() int64 { return counterValue(sm, "inbound>>>socks>>>traffic>>>downlink") }
+	lineUp := func() int64 { return counterValue(sm, "outbound>>>line-a>>>traffic>>>uplink") }
+	lineDown := func() int64 { return counterValue(sm, "outbound>>>line-a>>>traffic>>>downlink") }
+	// a SOCKS5 CONNECT by hand: the inbound answers it at once, before the outbound has dialled anything
+	dial := func(to int) net.Conn {
+		var c net.Conn
+		var err error
+		for i := 0; i < 40; i++ { // the inbound's listener comes up a moment after Start
+			if c, err = net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", socksPort), time.Second); err == nil {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := c.Write([]byte{5, 1, 0}); err != nil {
+			t.Fatal(err)
+		}
+		greeting := make([]byte, 2)
+		if _, err := io.ReadFull(c, greeting); err != nil || greeting[0] != 5 || greeting[1] != 0 {
+			t.Fatalf("the SOCKS greeting: %v %v", greeting, err)
+		}
+		if _, err := c.Write([]byte{5, 1, 0, 1, 127, 0, 0, 1, byte(to >> 8), byte(to)}); err != nil {
+			t.Fatal(err)
+		}
+		reply := make([]byte, 10)
+		if _, err := io.ReadFull(c, reply); err != nil || reply[1] != 0 {
+			t.Fatalf("the SOCKS reply: %v %v", reply, err)
+		}
+		return c
+	}
+	settle := func() { time.Sleep(400 * time.Millisecond) }
+	payload := bytes.Repeat([]byte("x"), 3000)
+
+	// a line that takes the bytes and gives none back
+	up0, down0, lineUp0, lineDown0 := inUp(), inDown(), lineUp(), lineDown()
+	c1 := dial(port(silent))
+	defer c1.Close()
+	if _, err := c1.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if got := inUp() - up0; got < 3000 {
+		t.Fatalf("what the phone sent is not in the inbound's uplink as it passes: %d", got)
+	}
+	if got := lineUp() - lineUp0; got < 3000 {
+		t.Fatalf("what the line wrote to its server is not in its uplink as it passes: %d", got)
+	}
+	if got := lineDown() - lineDown0; got != 0 {
+		t.Fatalf("a server that answered nothing gave the line %d bytes back", got)
+	}
+	if got := inDown() - down0; got <= 0 {
+		t.Fatalf("the inbound's downlink was expected to grow by its own SOCKS replies on a line that answered nothing: %d", got)
+	}
+
+	// a line that answers: on Linux and Android its downlink says so only when the connection has ended
+	lineDown1 := lineDown()
+	c2 := dial(port(echo))
+	if _, err := c2.Write(payload[:1000]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(c2, make([]byte, 1000)); err != nil {
+		t.Fatalf("the echo did not come back: %v", err)
+	}
+	settle()
+	open := lineDown() - lineDown1
+	c2.Close()
+	var closed int64
+	ended := time.Now()
+	for time.Since(ended) < 15*time.Second { // the core ends the connection a few seconds after the phone's side has gone
+		if closed = lineDown() - lineDown1; closed >= 1000 {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Logf("the line's downlink: %d bytes while the connection was open, %d bytes %.1f s after it was closed", open, closed, time.Since(ended).Seconds())
+	if closed < 1000 {
+		t.Fatalf("what the server answered is not in the line's downlink even after the connection ended: %d", closed)
+	}
+	if runtime.GOOS == "linux" || runtime.GOOS == "android" {
+		if open != 0 {
+			t.Fatalf("the core now counts a spliced connection as it passes (%d bytes while open): its counters may be a measure of a line after all — read the note above this test before changing what Auto reads", open)
+		}
+	} else if open < 1000 {
+		t.Fatalf("without splice the answer was expected in the line's downlink while the connection was open: %d", open)
+	}
 }

@@ -8,7 +8,7 @@ import com.v2ray.ang.AppConfig
  * never in bursts, and holds the balancer to the best, so a change of line moves new connections only and cuts nothing
  * that is open. The numbers here are the policy's defaults; the service's header X-Etha-Auto ("round=180,failed=900,
  * idle=600,margin=15,floor=25,stall=4,timeout=5,conc=8,fresh=600,search=60,sfetch=300,pace=1,cur=30,jitter=10,dwell=90,
- * persist=2,cap=7200,warm=20,fover=1500,pull=128,pullcap=6,pullwin=15") replaces any of them on the next fetch, so they change without a release.
+ * persist=2,cap=7200,warm=20,fover=1500,pull=128,pullcap=6,pullwin=15,stallon=1") replaces any of them on the next fetch, so they change without a release.
  */
 data class AutoPolicy(
     /** every line measured once in this long, one probe at a time (the trickle), while the radio is warm or the app on screen */
@@ -56,6 +56,10 @@ data class AutoPolicy(
     val pullCapPerHour: Int = 6,
     /** a pull that has not finished within this long counts as not carrying */
     val pullWinSec: Int = 15,
+    /** the stall detector (3.1.1): 0 never fires; 1 on bytes taken and none back (STALLED); 2 also on the phone's unanswered
+     *  demand where that is counted apart (PROBE: the iPhone). A key older versions do not know: the box can quiet this
+     *  version's detector, or widen it, without a release and without touching theirs. */
+    val stallOn: Int = 1,
 ) {
     val roundMs: Long get() = roundSec * 1000L
     val idleMs: Long get() = idleSec * 1000L
@@ -99,16 +103,39 @@ data class AutoPolicy(
         return if (shouldSwitch(currentMs, bestMs)) best else null
     }
 
+    /** What the counters say of the line in use (stall): nothing; the phone asks and the line is silent — look at the line;
+     *  bytes were taken and none came back — a stall. */
+    enum class Stall { NONE, PROBE, STALLED }
+
     /**
-     * A stall: among the samples (time in ms, bytes up, bytes down; oldest first), between the newest and the newest
-     * one at least stallSec older, at least STALL_MIN_UP_BYTES went out and nothing came back.
+     * One reading of the stall detector's counters, each a running total: [demand], what the phone's apps sent into the
+     * tunnel; [sent], what of it the line took on its open connections; [back], what came back for the apps. On Android all
+     * three are the tunnel's own payload counters (TProxyService.payload: demand and sent are one number there); the iPhone
+     * reads demand and the line in use's sent and back from its core, which counts as the bytes pass.
      */
-    fun stalled(samples: List<Triple<Long, Long, Long>>, nowMs: Long): Boolean {
-        if (samples.size < 2) return false
+    data class StallSample(val atMs: Long, val demand: Long, val sent: Long, val back: Long)
+
+    /**
+     * The stall detector's verdict (3.1.1) over the samples (oldest first), between the newest and the newest one at least
+     * stallSec older. Nothing while a single byte came back. Otherwise: STALL_MIN_UP_BYTES were taken and none of it answered —
+     * STALLED (the failover, whose pull is the proof); or, where demand is counted apart from what the line took, the apps sent
+     * that much and nothing came back — PROBE (new connections that never get through their handshake write nothing to the
+     * line; it is also what a burst to a destination that does not answer looks like, so the line is only looked at).
+     *
+     * Until 3.1.0 the rule read "bytes up and none down" from counters that are no word of a line: the core's inbound counts
+     * its own SOCKS replies to every new connection as bytes down, and counts a connection it splices only when it ends
+     * (Android); the tunnel's packet counters count its own TCP answers (the iPhone). Where the rule was live its verifying
+     * pull found the line whole 44 times of 44 on Android and 99.3 % of 21,930 times on the iPhone (seven days to 2026-11-30).
+     */
+    fun stall(samples: List<StallSample>, nowMs: Long): Stall {
+        if (stallOn <= 0 || samples.size < 2) return Stall.NONE
         val newest = samples.last()
-        val base = samples.lastOrNull { it.first <= nowMs - stallSec * 1000L } ?: return false
-        if (base === newest) return false
-        return newest.second - base.second >= STALL_MIN_UP_BYTES && newest.third - base.third <= 0
+        val base = samples.lastOrNull { it.atMs <= nowMs - stallSec * 1000L } ?: return Stall.NONE
+        if (base === newest) return Stall.NONE
+        if (newest.back - base.back > 0) return Stall.NONE
+        if (newest.sent - base.sent >= STALL_MIN_UP_BYTES) return Stall.STALLED
+        if (stallOn >= 2 && newest.demand - base.demand >= STALL_MIN_UP_BYTES) return Stall.PROBE
+        return Stall.NONE
     }
 
     companion object {
@@ -149,6 +176,7 @@ data class AutoPolicy(
                     "pull" -> p = p.copy(pullKb = v.coerceIn(0, 256))
                     "pullcap" -> p = p.copy(pullCapPerHour = v.coerceIn(0, 60))
                     "pullwin" -> p = p.copy(pullWinSec = v.coerceIn(5, 60))
+                    "stallon" -> p = p.copy(stallOn = v.coerceIn(0, 2))
                 }
             }
             return p
