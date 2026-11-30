@@ -65,9 +65,11 @@ object CoreConfigManager {
             val configContext = CoreConfigContextBuilder.buildForLines(context, guids)
                 ?: return ConfigResult(status = false, guid = guids.firstOrNull().orEmpty(), errorMessage = "No line to build a config from")
             val v2rayConfig = buildUnifiedConfig(configContext)
-            // 3.1.1: the engine's counters — the `stats` object too, which the speed display's switch takes out (EngineCounters:
-            // until 3.1.0 only the policy's flags were put back, and the engine read 0,0 on every phone without the display)
-            EngineCounters.ensure(v2rayConfig)
+            // 3.1.1: where there is no hev tunnel to ask (TProxyService.payload is what the engine reads with one), the core's own
+            // inbound counters are its clocks and its rate — and need the `stats` object, which the speed display's switch takes
+            // out (EngineCounters: until 3.1.0 only the policy's flags were put back, and the engine read 0,0). With the hev
+            // tunnel the core's config stays as it was: nothing reads those counters there.
+            if (!(SettingsManager.isVpnMode() && SettingsManager.isUsingHevTun())) EngineCounters.ensure(v2rayConfig)
             return toConfigResult(configContext, v2rayConfig)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to get the V2ray config for the lines", e)
