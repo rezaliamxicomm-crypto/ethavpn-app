@@ -126,6 +126,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *         to carry (heldLineCarriesOrTakeNewLocked) — a probe's answer is not that;
  *       · quiet, for the lines that wait, is the engine's own watching (quietSince) with the screen off — or five minutes of it
  *         with the screen on;
+ *       · the box's way back (AutoPolicy.calm, the key `calm`): each of the three rules that change what the engine does — the
+ *         judge, the second look, the lines that wait — can be taken back from the box within the hour, without a release;
  *       · the stall alarm has a key of its own, `alarm` (AutoPolicy.alarmOn), and ships OFF: the box turns it on for this version
  *         alone when it is to be tried (it holds `stallon` at 0 for 3.1.1 and 3.1.2). Everything above holds with it on or off —
  *         the failover is set off by a failed probe of the line in use as well, as in every version.
@@ -226,6 +228,7 @@ class EthaAuto(
     private var silentAt = 0L                                    // when a sweep found no line and held its verdict; 0: nothing is held
     private var silentReason = ""                                // …and what had set that sweep off
     private var fpCheckedAt = 0L                                 // 4.0.0: when the store's line set was last compared with the one the core started with
+    private var waitAskedAt = -1_000_000L                        // 4.0.0: when the stored policy was last asked whether lines are to wait at all (`calm`)
     private var storeDiffered = false                            // …and whether it differed then (under the mutex, like fpCheckedAt)
     @Volatile private var markedAt = -1_000_000L                 // when the search's mark was last written
     private var probesThisPass = 0
@@ -454,6 +457,12 @@ class EthaAuto(
         if (linesPending && AutoCalm.applyNow(if (searching) searchingForMs(now) else null, now - quietSince, screenOff(), confirmedNone = false)) {
             applyLinesLocked(if (searching) "no line has answered for ${searchingForMs(now) / 1000} s" else "nothing has moved for ${(now - quietSince) / 1000} s")
             return
+        }
+        // the box's way back, `calm` without 4: nothing waits — the core restarts on other lines at once, as until 3.1.1 (the stored
+        // policy is read every WAIT_ASK_MS while lines wait, not every second)
+        if (linesPending && now - waitAskedAt >= WAIT_ASK_MS) {
+            waitAskedAt = now
+            if (!AutoPolicy.current().linesWait) { applyLinesLocked("the box says nothing is to wait"); return }
         }
         if (searching && !searchSaid && stateNow() != "ok") announceState()   // 4.0.0: the search has lasted: the screen is told now
         // 4.0.0 — nothing answers is looked at twice: the second look
@@ -762,7 +771,8 @@ class EthaAuto(
             }
             // 4.0.0 — leave fast, judge slow: a line has answered and carried, so the phone's own network works at this moment;
             // the line left is held as failed only when its own bytes stopped, or when it is silent through a full window now
-            val failed = !curAlive && (pullFailedNow(cur.guid) || !judgeLocked(cur))
+            // (the box's way back, `calm` without 1: no second question — the line left is held as failed at the move, as until 3.1.1)
+            val failed = !curAlive && (pullFailedNow(cur.guid) || !AutoPolicy.current().judgeSlow || !judgeLocked(cur))
             if (failed) condemn(cur.guid)
             // the line left was whole: whatever raised the alarm was not it, and the line taken is not asked the same question twenty
             // seconds on — the alarm rests as long as it does when the line in use answers (no hopping between whole lines through a bad minute)
@@ -847,7 +857,7 @@ class EthaAuto(
             }
             val alive = control.filter { answers(fb, it.guid) }.sortedBy { fb[it.guid] ?: Long.MAX_VALUE }
             if (moveToFirstThatCarries(cur, alive, why, curAlive = false)) return
-            if (!secondLook) { holdLocked(reason, timeout); return }
+            if (!secondLook && AutoPolicy.current().lookTwice) { holdLocked(reason, timeout); return }
             silentLocked(cur)
             updateSearchingLocked(force = true, swept = true)
             return
@@ -875,7 +885,7 @@ class EthaAuto(
             return
         }
         if (moveToFirstThatCarries(cur, alive, why, curAlive = false)) return
-        if (!secondLook) { holdLocked(reason, timeout); return }
+        if (!secondLook && AutoPolicy.current().lookTwice) { holdLocked(reason, timeout); return }   // (the box's way back, `calm` without 2: a search at once)
         silentLocked(cur)
         updateSearchingLocked(force = true, swept = true)
     }
@@ -1625,6 +1635,7 @@ class EthaAuto(
         private const val MAX_AT_ONCE = 16                     // …and never more lines than this in one measurement
         private const val PULL_FAILED_FOR_MS = 60_000L         // a line whose pull failed is not believed by its HEAD for this long
         private const val FP_CHECK_MS = 30_000L                // 4.0.0: the store's line set is compared with the one the core started with this often
+        private const val WAIT_ASK_MS = 5_000L                 // 4.0.0: while lines wait, the stored policy is asked this often whether they are to wait at all
         private const val SAID_CARRY_MS = 30_000L              // 4.0.0: a search the screen knew of goes on being said by the engine that restarts on other lines within this
         @Volatile private var saidLeftAt = -1_000_000L         // …when such an engine left (process-wide, like the search's calls: an engine lives from one start of the core to the next)
 

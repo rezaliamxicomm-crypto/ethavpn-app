@@ -141,6 +141,23 @@ class AutoPolicyTest {
     }
 
     @Test
+    fun theBoxCanTakeBackEachOfThisVersionsRules() {
+        // 4.0.0: the line-keeping rules ship on, and the box can take each back by itself (`calm`, a sum: 1 the judge, 2 the second look, 4 the lines that wait)
+        val d = AutoPolicy.DEFAULT
+        assertEquals(7, d.calm); assertTrue(d.judgeSlow); assertTrue(d.lookTwice); assertTrue(d.linesWait)
+        val off = AutoPolicy.parse("calm=0")
+        assertFalse(off.judgeSlow); assertFalse(off.lookTwice); assertFalse(off.linesWait)
+        val noWait = AutoPolicy.parse("calm=3")
+        assertTrue(noWait.judgeSlow); assertTrue(noWait.lookTwice); assertFalse(noWait.linesWait)
+        val onlyWait = AutoPolicy.parse("calm=4")
+        assertFalse(onlyWait.judgeSlow); assertFalse(onlyWait.lookTwice); assertTrue(onlyWait.linesWait)
+        assertTrue(AutoPolicy.parse("calm=2").lookTwice); assertFalse(AutoPolicy.parse("calm=2").judgeSlow)
+        assertEquals(7, AutoPolicy.parse("calm=99").calm); assertEquals(0, AutoPolicy.parse("calm=-3").calm); assertEquals(7, AutoPolicy.parse("calm=x").calm)
+        // the row the box sends today names no `calm`: everything is in force
+        assertEquals(7, AutoPolicy.parse("search=15,sfetch=60,stall=3,timeout=4,stallon=0").calm)
+    }
+
+    @Test
     fun theBoxCanQuietTheDetectorOfThisVersion() {
         val rows = listOf(quiet) + times(5, waiting)
         // 4.0.0: the alarm ships OFF and the box turns it on (`alarm=1`), for this version alone
