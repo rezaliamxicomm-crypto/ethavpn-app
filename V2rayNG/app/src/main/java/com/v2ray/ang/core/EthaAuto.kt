@@ -227,6 +227,7 @@ class EthaAuto(
     // search begin (its report, its call to the box, its word on the screen). Under the mutex.
     private var silentAt = 0L                                    // when a sweep found no line and held its verdict; 0: nothing is held
     private var silentReason = ""                                // …and what had set that sweep off
+    private var lastTickAt = 0L                                  // when the tick last came this far (under the mutex): a long gap is a sleep
     private var fpCheckedAt = 0L                                 // 4.0.0: when the store's line set was last compared with the one the core started with
     private var waitAskedAt = -1_000_000L                        // 4.0.0: when the stored policy was last asked whether lines are to wait at all (`calm`)
     private var storeDiffered = false                            // …and whether it differed then (under the mutex, like fpCheckedAt)
@@ -485,7 +486,12 @@ class EthaAuto(
             if (!AutoPolicy.current().linesWait) { applyLinesLocked("the box says nothing is to wait"); return }
         }
         if (searching && !searchSaid && stateNow() != "ok") announceState()   // 4.0.0: the search has lasted: the screen is told now
-        // 4.0.0 — nothing answers is looked at twice: the second look
+        // 4.0.0 — nothing answers is looked at twice: the second look. A tick that comes long after the last one (the phone slept)
+        // does not take it in its first second: the radio wakes with the phone, so the look comes SECOND_LOOK_MS after the wake
+        // (the iPhone's review found the same question there: a verdict held across a sleep is kept, and looked at after the wake)
+        val slept = lastTickAt != 0L && now - lastTickAt > TICK_SLEPT_MS
+        lastTickAt = now
+        if (slept && silentAt != 0L) silentAt = now
         if (silentAt != 0L) {
             if (searching) silentAt = 0L                          // a search began by another road (the memory's): nothing is held
             else if (now - silentAt >= AutoCalm.SECOND_LOOK_MS) {
@@ -1664,6 +1670,7 @@ class EthaAuto(
         private const val PULL_FAILED_FOR_MS = 60_000L         // a line whose pull failed is not believed by its HEAD for this long
         private const val FP_CHECK_MS = 30_000L                // 4.0.0: the store's line set is compared with the one the core started with this often
         private const val WAIT_ASK_MS = 5_000L                 // 4.0.0: while lines wait, the stored policy is asked this often whether they are to wait at all
+        private const val TICK_SLEPT_MS = 30_000L              // 4.0.0: a tick this long after the last one came after a sleep (the engine's own measurements hold it far less)
         private const val SAID_CARRY_MS = 60_000L              // 4.0.0: a search the screen knew of goes on being said by the engine that restarts on other lines within this (that engine needs some half a minute to its own search: its first pass, the failover, two looks)
         @Volatile private var saidLeftAt = -1_000_000L         // …when such an engine left (process-wide, like the search's calls: an engine lives from one start of the core to the next)
 
