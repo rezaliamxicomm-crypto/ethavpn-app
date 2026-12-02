@@ -100,4 +100,10 @@ object EthaReport {
      *  "new user ID") is a change — the running core must take it. */
     fun fingerprint(lines: List<LineKey>): String =
         lines.map { "${it.server.orEmpty()}:${it.port.orEmpty()}:${it.remarks.orEmpty()}:${it.userId.orEmpty()}" }.sorted().joinToString("|")
+
+    /** The user ids a fingerprint holds (each line's last field). 4.0.0: other addresses under the same id wait for a quiet
+     *  moment (AutoCalm), but another id is another identity at the box — the id the running core dials with may be refused
+     *  from that moment (the box's "new user ID", a phone given a new id) — so that change restarts the core at once. */
+    fun userIds(fingerprint: String): Set<String> =
+        fingerprint.split('|').mapNotNull { it.substringAfterLast(':', "").takeIf { id -> id.isNotEmpty() } }.toSet()
 }

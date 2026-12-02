@@ -54,6 +54,24 @@ class AutoCalmTest {
     }
 
     @Test
+    fun anotherUserIdCannotWaitOtherAddressesCan() {
+        val a = EthaReport.fingerprint(listOf(
+            EthaReport.LineKey("185.1.2.3", "443", "EthaVPN-REALITY-relay-FRA9-443", "11111111-aaaa-4bbb-8ccc-000000000001"),
+            EthaReport.LineKey("2a01:4f8::7", "443", "EthaVPN-REALITY-relay-FRA4-443", "11111111-aaaa-4bbb-8ccc-000000000001")))
+        val otherAddress = EthaReport.fingerprint(listOf(
+            EthaReport.LineKey("185.1.2.3", "443", "EthaVPN-REALITY-relay-FRA9-443", "11111111-aaaa-4bbb-8ccc-000000000001"),
+            EthaReport.LineKey("45.9.8.7", "443", "EthaVPN-REALITY-relay-FRA17-2-443", "11111111-aaaa-4bbb-8ccc-000000000001")))
+        val otherId = EthaReport.fingerprint(listOf(
+            EthaReport.LineKey("185.1.2.3", "443", "EthaVPN-REALITY-relay-FRA9-443", "22222222-aaaa-4bbb-8ccc-000000000002"),
+            EthaReport.LineKey("2a01:4f8::7", "443", "EthaVPN-REALITY-relay-FRA4-443", "22222222-aaaa-4bbb-8ccc-000000000002")))
+        assertEquals(setOf("11111111-aaaa-4bbb-8ccc-000000000001"), EthaReport.userIds(a))            // an IPv6 address has colons of its own
+        assertTrue(a != otherAddress && EthaReport.userIds(a) == EthaReport.userIds(otherAddress))      // the same identity: the lines wait
+        assertTrue(EthaReport.userIds(a) != EthaReport.userIds(otherId))                                // another identity: at once
+        assertEquals(emptySet<String>(), EthaReport.userIds(""))
+        assertEquals(emptySet<String>(), EthaReport.userIds("1.2.3.4:443:EthaVPN-X-1-443:"))            // a line without an id names none
+    }
+
+    @Test
     fun theWindowsAreWhatTheNotesSay() {
         assertEquals(30_000L, AutoCalm.QUIET_APPLY_MS)
         assertEquals(30_000L, AutoCalm.PENDING_IN_SEARCH_MS)

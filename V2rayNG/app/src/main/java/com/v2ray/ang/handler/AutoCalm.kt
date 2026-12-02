@@ -23,7 +23,8 @@ package com.v2ray.ang.handler
  *    no line of the set held does, or the search has gone on ([applyNow]);
  *  - **other lines wait for a quiet moment** — a fetch that brings another set no longer restarts the core while bytes
  *    move through it ([applyNow]): the set held goes on working, and the engine watches its lines as it always did.
- *    Another country and another account restart at once, as before: what is open must not stay where it was opened.
+ *    Another country, another account and another user id restart at once, as before: what is open must not stay where it
+ *    was opened, and an id the box has replaced is refused from that moment (EthaReport.userIds).
  */
 object AutoCalm {
     /** No byte through the tunnel for this long: nothing the customer is doing would be cut by a restart of the core. */

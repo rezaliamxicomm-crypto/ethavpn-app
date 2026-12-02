@@ -20,6 +20,7 @@ import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.extension.toastError
 import com.v2ray.ang.handler.EthaNetwork
+import com.v2ray.ang.handler.EthaSubscription
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.handler.SettingsManager
@@ -255,6 +256,8 @@ object CoreServiceManager {
 
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
         val lines = EthaAuto.linesFor(guid)
+        // 4.0.0: the set the core is built from, as the store holds it at this moment — the engine compares the store with it later
+        val linesFp = if (lines != null) EthaSubscription.linesFingerprint(config.subscriptionId) else ""
         val result = if (lines != null) CoreConfigManager.getV2rayConfigForLines(service, lines.map { it.guid })
                      else CoreConfigManager.getV2rayConfig(service, guid)
         LogUtil.d(AppConfig.TAG, result.content)
@@ -310,9 +313,9 @@ object CoreServiceManager {
         auto?.stop()
         auto = lines?.let {
             EthaAuto(service, coreController, it, guid, EthaNetwork.signature(service, underlyingNetwork), onLinesChanged = {
-                // a fetch while searching brought other lines: the core restarts on them (the same path as a settings change)
+                // other lines are to be taken — in a search, or at a quiet moment (4.0.0): the core restarts on them (the same path as a settings change)
                 MessageUtil.sendMsg2Service(service, AppConfig.MSG_STATE_RESTART, "")
-            }).also { engine -> engine.start() }
+            }, linesFp = linesFp).also { engine -> engine.start() }
         }
     }
 

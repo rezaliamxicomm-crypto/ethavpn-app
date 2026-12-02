@@ -117,8 +117,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *       · other lines wait for a quiet moment: a fetch that brings another set — the engine's own, Home's, the background
  *         job's — no longer restarts the core while bytes move (linesPending, AutoCalm.applyNow): after QUIET_APPLY_MS without
  *         a byte, or in a search once the link has answered and no line of the set held does (confirmLocked), or once the
- *         search has lasted PENDING_IN_SEARCH_MS. Another country or another account restarts at once, as before
- *         (PREF_ETHA_RESTART_NOW);
+ *         search has lasted PENDING_IN_SEARCH_MS. Another country, another account or another user id restarts at once, as
+ *         before (PREF_ETHA_RESTART_NOW);
  *       · the stall alarm has a key of its own, `alarm` (AutoPolicy.alarmOn): the box holds `stallon` at 0 for 3.1.1 and 3.1.2.
  *
  * Nobody picks a line by hand any more (2.0.0): the customer sees no line name, only the latency. Every decision runs
@@ -131,6 +131,9 @@ class EthaAuto(
     start: String,
     network: String,
     private val onLinesChanged: () -> Unit,
+    /** 4.0.0: the fingerprint of the subscription's stored lines as the core was built from them (EthaSubscription.linesFingerprint);
+     *  "" where nobody took one — then the store is not watched. */
+    private val linesFp: String = "",
 ) {
     /** One line of the subscription: its profile and its outbound tag in the running core. */
     data class Line(val guid: String, val tag: String, val order: Int)
@@ -196,6 +199,7 @@ class EthaAuto(
     @Volatile private var restartingForLines = false             // the engine's own fetch brought other lines and the core restarts on them: the search goes on in the next engine
     @Volatile private var linesPending = false                   // 4.0.0: a fetch brought other lines and the core still runs on the ones it started with — they wait for a quiet moment (AutoCalm.applyNow)
     @Volatile private var searchSaid = false                     // 4.0.0: the screen has been told of this search (AutoCalm.shown)
+    private var fpCheckedAt = 0L                                 // 4.0.0: when the store's line set was last compared with the one the core started with
     @Volatile private var markedAt = -1_000_000L                 // when the search's mark was last written
     private var probesThisPass = 0
     private var searchSteps = 0
@@ -402,6 +406,17 @@ class EthaAuto(
                 val inUse = now - lastBackAt < policy.warmMs || now - watchedAt < WATCHED_FOR_MS
                 val held = !inUse && (schedule.searchingSince?.let { now - it > AutoSchedule.SEARCH_GATE_AFTER_MS } ?: false)
                 if (!told || held || linesPending) { confirmLocked(); return }   // 4.0.0: …and with other lines waiting, the answer decides whether they are taken now
+            }
+        }
+        // 4.0.0: the word that other lines came is a message between two processes, and a fetch can land while the core is starting:
+        // should it ever be lost, the store itself says so — another set there than the one the core started with waits like any other.
+        // (An empty set there is a subscription that moved or went: not this engine's to act on.)
+        if (!linesPending && ours && linesFp.isNotEmpty() && now - fpCheckedAt >= FP_CHECK_MS) {
+            fpCheckedAt = now
+            val stored = try { EthaSubscription.linesFingerprint(subscriptionId) } catch (_: Exception) { "" }
+            if (stored.isNotEmpty() && stored != linesFp) {
+                linesPending = true
+                LogUtil.i(AppConfig.TAG, "Auto: the store holds other lines than the core started with; the core takes them at a quiet moment")
             }
         }
         // 4.0.0: other lines wait until nothing would be cut by taking them — no byte for a while, or a search that has gone on
@@ -1495,6 +1510,7 @@ class EthaAuto(
         private const val SWEEP_TIMEOUT_MS = 3_000L            // every line at once: a line that says nothing in this long is no way out now
         private const val MAX_AT_ONCE = 16                     // …and never more lines than this in one measurement
         private const val PULL_FAILED_FOR_MS = 60_000L         // a line whose pull failed is not believed by its HEAD for this long
+        private const val FP_CHECK_MS = 30_000L                // 4.0.0: the store's line set is compared with the one the core started with this often
 
         // Process-wide, not the engine's: an engine lives from one start of the core to the next, and a fetch that brings other
         // lines restarts the core. Were these the engine's, every such restart would begin the search's calls anew — fetch, restart,
