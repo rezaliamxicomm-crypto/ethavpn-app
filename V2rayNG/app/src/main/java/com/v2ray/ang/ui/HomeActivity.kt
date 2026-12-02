@@ -78,6 +78,9 @@ import java.util.Locale
 class HomeActivity : HelperBaseActivity() {
     companion object {
         const val EXTRA_LINK = "etha_link"
+        const val EXTRA_ASK = "etha_ask"      // 4.0.0, from the settings: ASK_BOX opens the box to paste or type a code, ASK_SCAN the scanner
+        const val ASK_BOX = "box"
+        const val ASK_SCAN = "scan"
         private const val CONNECT_GUARD_MS = 25_000L
         private const val RING_DP = 204f                // the disc's box as designed (activity_home.xml)
         private const val RING_MIN_DP = 132f            // …and the least it is made on a screen too short for the page (the disc itself then 97 dp)
@@ -89,6 +92,7 @@ class HomeActivity : HelperBaseActivity() {
     private var connecting = false        // waiting for the core to report started / stopped
     private var refreshing = false        // a subscription fetch is running (quiet, or asked for with Refresh)
     private var clipboardTried: String? = null   // the link last taken from the clipboard (no second import of the same one)
+    private var clipSeenAt = 0L                  // the clipboard last read for a phone whose subscription ended, by the time it was set (4.0.0)
     private var testing = false           // Test latency is running: the button is busy, the chip says so
     private var searching = false         // Auto found no line answering (the service's state)
     private var outage = false            // …and the box says this network blocks every line right now (the hint's word): the text says so
@@ -234,6 +238,7 @@ class HomeActivity : HelperBaseActivity() {
         refreshSubscription()
         render()
         intent?.getStringExtra(EXTRA_LINK)?.let { importLink(it) }
+        handleAsk(intent)
         checkForUpdateDaily()
         showUpdatePill()
     }
@@ -242,6 +247,17 @@ class HomeActivity : HelperBaseActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.getStringExtra(EXTRA_LINK)?.let { importLink(it) }
+        handleAsk(intent)
+    }
+
+    /** 4.0.0: the settings' two rows for a phone that already holds a subscription — the box (paste or type a code) and the scanner. Asked once. */
+    private fun handleAsk(intent: Intent?) {
+        val what = intent?.getStringExtra(EXTRA_ASK) ?: return
+        intent.removeExtra(EXTRA_ASK)
+        when (what) {
+            ASK_BOX -> askForLink()
+            ASK_SCAN -> scanLink()
+        }
     }
 
     override fun onResume() {
@@ -290,12 +306,25 @@ class HomeActivity : HelperBaseActivity() {
         if (!importFromClipboard()) binding.root.postDelayed({ importFromClipboard() }, 400)
     }
 
-    /** Returns true when the clipboard had text (a link or not) — false means nothing came back. */
+    /**
+     * Returns true when the clipboard had text (a link, a code or neither) — false means nothing came back.
+     *
+     * 4.0.0: a phone whose subscription has ended looks too — the code of the next one is taken as on a new phone, and
+     * takes the ended one's place (EthaSubscription.settle). There the clipboard is read once for each thing copied, not
+     * at every focus gain: Android tells the customer of every read. A subscription that works is left alone, and so is
+     * its clipboard: the settings have "Add a code" and "Scan" for a change.
+     */
     private fun importFromClipboard(): Boolean {
-        if (sub != null || connecting) return true
+        if (connecting) return true
+        val held = sub
+        if (held != null && !(EthaSubscription.isSubLink(held.subscription.url) && EthaSubscription.ended(held.subscription))) return true
+        val stamp = clipboardStamp()
+        if (held != null && stamp != 0L && stamp == clipSeenAt) return true
         val text = clipboardText()
         if (text.isBlank()) return false
+        clipSeenAt = stamp
         val link = EthaSubscription.extractSubLink(text) ?: return true
+        if (held != null && EthaSubscription.sameAccount(link, held.subscription.url)) return true   // its own code: a renewal arrives by the refresh
         // by account, not by text: the deleted link was stored with its "#EthaVPN" name and maybe an old address
         if (link == clipboardTried || EthaSubscription.sameAccount(link, MmkvManager.decodeSettingsString(AppConfig.PREF_ETHA_DELETED_LINK))) return true
         clipboardTried = link
@@ -602,6 +631,13 @@ class HomeActivity : HelperBaseActivity() {
         ""
     }
 
+    /** When the clipboard was set, read from its description — which is not a read of what was copied (Android 8+); 0 = not told. */
+    private fun clipboardStamp(): Long = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).primaryClipDescription?.timestamp ?: 0L else 0L
+    } catch (_: Exception) {
+        0L
+    }
+
     /**
      * Paste found no link on the clipboard (nothing copied it — an install straight from the store or
      * from the bot's file —, the phone cleared it, or something else was copied since): a box to put the
@@ -651,11 +687,23 @@ class HomeActivity : HelperBaseActivity() {
         }
     }
 
-    /** Adds the subscription (or refreshes it when it is already there) and connects. */
+    /**
+     * Adds the subscription (or refreshes it when it is already there) and connects.
+     *
+     * 4.0.0 (the operator's word: as the iPhone does): a link or a code of another account than the one held takes its
+     * place once its own fetch has brought lines (EthaSubscription.settle) — until 3.1.1 it was stored behind the first
+     * one and never used, so a phone whose subscription had ended went on saying so with the new one in hand. A code the
+     * box does not know, a refusal or a fetch that reached nothing leaves what the phone had, and says it failed.
+     */
     private fun importLink(raw: String) {
         val link = EthaSubscription.extractSubLink(raw) ?: raw
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_DELETED_LINK, "")   // asked for by hand: no longer "deleted"
         val named = if (link.contains('#')) link else "$link#${AppConfig.ETHA_SUB_NAME}"
+        val ours = EthaSubscription.isSubLink(link)
+        val heldUrl = sub?.subscription?.url
+        if (ours && EthaSubscription.isSubLink(heldUrl) && !EthaSubscription.sameAccount(link, heldUrl)) {
+            MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINE_REPORT, "")   // what Auto found on the old account's lines is not the new account's to report
+        }
         showLoading()
         lifecycleScope.launch(Dispatchers.IO) {
             val (count, countSub) = try {
@@ -668,11 +716,19 @@ class HomeActivity : HelperBaseActivity() {
                 // The same link again (a renewal, a reinstall): refresh instead of failing.
                 try { AngConfigManager.updateConfigViaSubAll() } catch (e: Exception) { LogUtil.e(AppConfig.TAG, "Failed to refresh", e) }
             }
+            if (ours) {
+                try {
+                    if (EthaSubscription.settle(link, added = countSub > 0)) LogUtil.i(AppConfig.TAG, "Another account's subscription: it takes the place of the one held")
+                } catch (e: Exception) {
+                    LogUtil.e(AppConfig.TAG, "Failed to settle the subscriptions", e)
+                }
+            }
             withContext(Dispatchers.Main) {
                 hideLoading()
                 afterFetch()
                 val servers = sub?.let { MmkvManager.decodeServerList(it.guid) }.orEmpty()
-                if (servers.isEmpty()) {
+                val taken = !ours || EthaSubscription.sameAccount(sub?.subscription?.url, link)   // the account just asked for is the one the phone holds now
+                if (servers.isEmpty() || !taken) {
                     toastError(R.string.import_subscription_failure)
                 } else {
                     toastSuccess(R.string.etha_link_added)

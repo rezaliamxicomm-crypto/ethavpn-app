@@ -484,13 +484,13 @@
 
     <!-- EthaVPN -->
     <string name="etha_empty_title">Almost there</string>
-    <string name="etha_empty_hint">👇 Tap Paste link — that\'s all.</string>
-    <string name="etha_link_box_title">Add your link</string>
-    <string name="etha_link_box_text">No link was found to paste. Paste or type it here, or open Telegram and tap your link — it opens SkyRay.</string>
-    <string name="etha_link_box_hint">https://…</string>
+    <string name="etha_empty_hint">👇 Tap Paste code — that\'s all.</string>
+    <string name="etha_link_box_title">Add your code</string>
+    <string name="etha_link_box_text">No code was found to paste. Paste or type it here, or open Telegram, tap ⚡ in the bot and come back.</string>
+    <string name="etha_link_box_hint">Your subscription code</string>
     <string name="etha_link_box_add">Add</string>
     <string name="etha_link_box_telegram">Open Telegram</string>
-    <string name="etha_paste_link">Paste link</string>
+    <string name="etha_paste_link">Paste code</string>
     <string name="etha_scan_qr">Scan QR code</string>
     <string name="etha_connect">Connect</string>
     <string name="etha_disconnect">Disconnect</string>
@@ -510,7 +510,7 @@
     <string name="etha_support">Support</string>
     <string name="etha_advanced">Advanced (servers, settings)</string>
     <string name="etha_keep_line">Keep this server</string>
-    <string name="etha_link_invalid">That is not an EthaVPN link</string>
+    <string name="etha_link_invalid">That is not a SkyRay subscription code</string>
     <string name="etha_link_added">Subscription added</string>
     <string name="etha_no_line">No line answered. Check your internet and try again.</string>
     <string name="etha_switched">Switched to %s</string>
@@ -556,7 +556,10 @@
     <string name="etha_privacy_policy">Privacy policy</string>
     <string name="etha_delete_account">Delete account</string>
     <string name="etha_delete_account_hint">Removes your subscription and all its data from this phone</string>
-    <string name="etha_delete_account_confirm">Your subscription, its servers and all account data are removed from this phone. Your link in Telegram keeps working, so you can add it again any time.</string>
+    <string name="etha_settings_code">Add a subscription code</string>
+    <string name="etha_settings_code_hint">Paste or type a code from the bot. It takes the place of the subscription on this phone</string>
+    <string name="etha_settings_scan_hint">Scan a code from another screen. It takes the place of the subscription on this phone</string>
+    <string name="etha_delete_account_confirm">Your subscription, its servers and all account data are removed from this phone. Your code in Telegram keeps working, so you can add it again any time.</string>
     <string name="etha_delete_account_do">Delete</string>
     <string name="etha_delete_account_done">Account deleted from this phone</string>
     <string name="etha_expert_on">Expert mode on: Advanced (v2rayNG) is now in Settings</string>
@@ -599,7 +602,7 @@
     <string name="etha_server_notapplied">Could not switch the server. Try again.</string>
     <string name="etha_exit_down_hint">The server you chose is not answering. Switch to another, or wait.</string>
     <string name="etha_devices_title">Device limit reached</string>
-    <string name="etha_devices_text">This link is already in use on %1$d phones; the limit is %2$d. Remove a phone in the Telegram bot, or ask support.</string>
+    <string name="etha_devices_text">This subscription is already in use on %1$d phones; the limit is %2$d. Remove a phone in the Telegram bot, or ask support.</string>
     <string name="etha_devices_bot">Open the bot</string>
     <string name="etha_update_title">Update SkyRay</string>
     <string name="etha_update_text">This version no longer works with the service. Update to keep connecting.</string>

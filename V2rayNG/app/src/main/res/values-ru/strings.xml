@@ -481,13 +481,13 @@
 
     <!-- EthaVPN -->
     <string name="etha_empty_title">Почти готово</string>
-    <string name="etha_empty_hint">👇 Нажмите «Вставить ссылку» — и всё.</string>
-    <string name="etha_link_box_title">Добавьте вашу ссылку</string>
-    <string name="etha_link_box_text">Ссылка для вставки не найдена. Вставьте или введите её здесь либо откройте Telegram и нажмите на вашу ссылку — откроется SkyRay.</string>
-    <string name="etha_link_box_hint">https://…</string>
+    <string name="etha_empty_hint">👇 Нажмите «Вставить код» — и всё.</string>
+    <string name="etha_link_box_title">Добавьте ваш код</string>
+    <string name="etha_link_box_text">Код для вставки не найден. Вставьте или введите его здесь либо откройте Telegram, нажмите ⚡ в боте и вернитесь.</string>
+    <string name="etha_link_box_hint">Код подписки</string>
     <string name="etha_link_box_add">Добавить</string>
     <string name="etha_link_box_telegram">Открыть Telegram</string>
-    <string name="etha_paste_link">Вставить ссылку</string>
+    <string name="etha_paste_link">Вставить код</string>
     <string name="etha_scan_qr">Сканировать QR-код</string>
     <string name="etha_connect">Подключить</string>
     <string name="etha_disconnect">Отключить</string>
@@ -507,7 +507,7 @@
     <string name="etha_support">Поддержка</string>
     <string name="etha_advanced">Дополнительно (серверы, настройки)</string>
     <string name="etha_keep_line">Держать этот сервер</string>
-    <string name="etha_link_invalid">Это не ссылка EthaVPN</string>
+    <string name="etha_link_invalid">Это не код подписки SkyRay</string>
     <string name="etha_link_added">Подписка добавлена</string>
     <string name="etha_no_line">Ни одна линия не ответила. Проверьте интернет и попробуйте снова.</string>
     <string name="etha_switched">Переключено на %s</string>
@@ -553,7 +553,10 @@
     <string name="etha_privacy_policy">Политика конфиденциальности</string>
     <string name="etha_delete_account">Удалить аккаунт</string>
     <string name="etha_delete_account_hint">Удаляет подписку и все её данные с этого телефона</string>
-    <string name="etha_delete_account_confirm">Подписка, её серверы и все данные аккаунта будут удалены с этого телефона. Ваша ссылка в Telegram продолжит работать — добавить её можно в любой момент.</string>
+    <string name="etha_settings_code">Добавить код подписки</string>
+    <string name="etha_settings_code_hint">Вставьте или введите код из бота. Он заменит подписку на этом телефоне</string>
+    <string name="etha_settings_scan_hint">Отсканируйте код с другого экрана. Он заменит подписку на этом телефоне</string>
+    <string name="etha_delete_account_confirm">Подписка, её серверы и все данные аккаунта будут удалены с этого телефона. Ваш код в Telegram продолжит работать — добавить его можно в любой момент.</string>
     <string name="etha_delete_account_do">Удалить</string>
     <string name="etha_delete_account_done">Аккаунт удалён с этого телефона</string>
     <string name="etha_expert_on">Экспертный режим включён: в настройках появился пункт Дополнительно (v2rayNG)</string>
@@ -596,7 +599,7 @@
     <string name="etha_server_notapplied">Не удалось сменить сервер. Попробуйте ещё раз.</string>
     <string name="etha_exit_down_hint">Выбранный сервер не отвечает. Выберите другой или подождите.</string>
     <string name="etha_devices_title">Достигнут лимит устройств</string>
-    <string name="etha_devices_text">Эта ссылка уже используется на %1$d телефонах; лимит — %2$d. Удалите телефон в Telegram-боте или обратитесь в поддержку.</string>
+    <string name="etha_devices_text">Эта подписка уже используется на %1$d телефонах; лимит — %2$d. Удалите телефон в Telegram-боте или обратитесь в поддержку.</string>
     <string name="etha_devices_bot">Открыть бота</string>
     <string name="etha_update_title">Обновите SkyRay</string>
     <string name="etha_update_text">Эта версия больше не работает с сервисом. Обновите, чтобы подключаться дальше.</string>

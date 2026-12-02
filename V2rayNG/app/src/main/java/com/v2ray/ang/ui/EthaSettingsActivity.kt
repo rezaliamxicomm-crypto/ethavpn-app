@@ -16,7 +16,8 @@ import com.v2ray.ang.handler.Updates
 import com.v2ray.ang.util.Utils
 
 /**
- * The customer's settings: ten rows. Everything v2rayNG exposes stays in the code but is
+ * The customer's settings: twelve rows (4.0.0: "Add a subscription code" and "Scan QR code", for a phone that
+ * already holds a subscription — Home's empty card has both only while there is none). Everything v2rayNG exposes stays in the code but is
  * reachable only through the `Advanced (v2rayNG)` row, which appears after seven taps on the
  * version line in About (expert mode, for the operator and support). No line is picked here (2.0.0):
  * the customer sees no line name; the operator picks one in the v2rayNG screens.
@@ -49,6 +50,8 @@ class EthaSettingsActivity : BaseActivity() {
         }
         binding.layoutAbout.setOnClickListener { startActivity(Intent(this, AboutActivity::class.java)) }
         binding.layoutPrivacy.setOnClickListener { Utils.openUri(this, AppConfig.ETHA_PRIVACY_URL) }
+        binding.layoutCode.setOnClickListener { askHome(HomeActivity.ASK_BOX) }
+        binding.layoutScan.setOnClickListener { askHome(HomeActivity.ASK_SCAN) }
         binding.layoutDelete.setOnClickListener { confirmDelete() }
         binding.layoutAdvanced.setOnClickListener { startActivity(Intent(this, MainActivity::class.java)) }
     }
@@ -60,6 +63,12 @@ class EthaSettingsActivity : BaseActivity() {
         val names = resources.getStringArray(R.array.language_select)
         val code = MmkvManager.decodeSettingsString(AppConfig.PREF_LANGUAGE) ?: "auto"
         binding.tvLanguageValue.text = names.getOrNull(codes.indexOf(code).takeIf { it >= 0 } ?: 0)
+    }
+
+    /** 4.0.0: a code pasted, typed or scanned on a phone that holds a subscription — Home has the box and the scanner, and the import. */
+    private fun askHome(what: String) {
+        startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(HomeActivity.EXTRA_ASK, what))
+        finish()
     }
 
     /** "Delete account": everything of the customer's on this phone, after one confirmation. */

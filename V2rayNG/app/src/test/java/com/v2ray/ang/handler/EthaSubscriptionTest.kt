@@ -150,6 +150,99 @@ class EthaSubscriptionTest {
         assertNull(EthaSubscription.extractSubLink(null))
     }
 
+    // ---------------------------------------------------------------- 4.0.0: a code in place of the link
+
+    private val code = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+    private val codeLink = "https://fra.skyrayconfig.org/sub/0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+
+    @Test
+    fun aCodeIsTheTokenAloneAndBecomesTheLinkTheAppUses() {
+        assertEquals(codeLink, EthaSubscription.linkOfCode(code))
+        assertEquals(codeLink, EthaSubscription.linkOfCode("  $code\n"))
+        assertEquals(codeLink, EthaSubscription.linkOfCode(code.uppercase()))          // typed in capitals: the same token
+        assertEquals(codeLink, EthaSubscription.linkOfCode("`$code`"))                 // copied with the marks of a code block
+        assertEquals(codeLink, EthaSubscription.linkOfCode("«$code»."))
+        assertEquals(codeLink, EthaSubscription.linkOfCode("\u200f$code\u200f"))       // the direction marks of a right-to-left message
+        assertTrue(EthaSubscription.isSubLink(EthaSubscription.linkOfCode(code)))
+        assertEquals(code, EthaSubscription.tokenOf(EthaSubscription.linkOfCode(code)))
+        // only the shape the service makes: 32 hexadecimal characters, no more, no fewer, nothing else
+        assertNull(EthaSubscription.linkOfCode(code.dropLast(1)))
+        assertNull(EthaSubscription.linkOfCode(code + "0"))
+        assertNull(EthaSubscription.linkOfCode(code.replaceRange(5, 6, "g")))
+        assertNull(EthaSubscription.linkOfCode("0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"))   // a UUID is not a code
+        assertNull(EthaSubscription.linkOfCode("0a1b2c3d 4e5f6071 8293a4b5 c6d7e8f9"))
+        assertNull(EthaSubscription.linkOfCode("12345678"))
+        assertNull(EthaSubscription.linkOfCode("hello"))
+        assertNull(EthaSubscription.linkOfCode(""))
+        assertNull(EthaSubscription.linkOfCode(null))
+    }
+
+    @Test
+    fun aCodeIsFoundInPastedTextAndALinkStillIs() {
+        assertEquals(codeLink, EthaSubscription.extractSubLink(code))
+        assertEquals(codeLink, EthaSubscription.extractSubLink("کد اشتراک شما:\n$code"))
+        assertEquals(codeLink, EthaSubscription.extractSubLink("Your subscription code: $code."))
+        assertEquals(codeLink, EthaSubscription.extractSubLink("\u2068$code\u2069"))
+        // a link is taken as before, on every address it was ever handed out on
+        assertEquals(codeLink, EthaSubscription.extractSubLink(codeLink))
+        assertEquals(codeLink, EthaSubscription.extractSubLink("https://www.harlow-systems.org/sub/$code"))
+        assertEquals("$codeLink#EthaVPN", EthaSubscription.extractSubLink("https://fra.mobileiphone.org/sub/$code#EthaVPN"))
+        // what stands first is taken
+        val other = "https://fra.skyrayconfig.org/sub/ffffffffffffffffffffffffffffffff"
+        assertEquals(other, EthaSubscription.extractSubLink("$other\n$code"))
+        assertEquals(codeLink, EthaSubscription.extractSubLink("$code\n$other"))
+        // nothing that only looks like one
+        assertNull(EthaSubscription.extractSubLink("order 0a1b2c3d4e5f60718293a4b5c6d7e8f arrived"))
+        assertNull(EthaSubscription.extractSubLink("https://example.org/sub/$code"))
+        assertNull(EthaSubscription.extractSubLink("md5:$code"))
+        assertTrue(EthaSubscription.sameAccount(EthaSubscription.extractSubLink(code), "https://fra.mobileiphonez.org/sub/$code#x"))
+    }
+
+    @Test
+    fun endedIsPastTheExpiryOrOutOfData() {
+        val now = 1_800_000_000L
+        fun item(expire: Long, total: Long, down: Long = 0, up: Long = 0) = SubscriptionItem().apply { this.expire = expire; this.total = total; download = down; upload = up }
+        assertFalse(EthaSubscription.ended(item(now + 86400, 10_000, 100, 100), now))
+        assertTrue(EthaSubscription.ended(item(now - 1, 10_000, 100, 100), now))            // the box's refusal sets the expiry to the past too
+        assertTrue(EthaSubscription.ended(item(now + 86400, 10_000, 9_000, 1_000), now))    // data used up
+        assertTrue(EthaSubscription.ended(item(now + 86400, 10_000, 20_000, 0), now))
+        assertFalse(EthaSubscription.ended(item(0, 0, 5_000_000, 0), now))                  // no expiry, unlimited
+        assertFalse(EthaSubscription.ended(item(-1, -1, 0, 0), now))                        // the headers never came: not known to have ended
+        assertFalse(EthaSubscription.ended(item(now + 1, 0, 0, 0), now))
+    }
+
+    @Test
+    fun theAccountTakenLastIsTheOneThePhoneHolds() {
+        val a = "https://fra.skyrayconfig.org/sub/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#EthaVPN"
+        val b = "https://fra.skyrayconfig.org/sub/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#EthaVPN"
+        val c = "https://fra.skyrayconfig.org/sub/cccccccccccccccccccccccccccccccc"
+        val foreign = "https://example.org/another/provider"
+        fun s(guid: String, url: String, lines: Boolean) = EthaSubscription.Stored(guid, url, lines)
+        // a new phone: nothing else to remove
+        assertEquals(emptyList<String>(), EthaSubscription.afterImport(listOf(s("1", a, true)), a, added = true))
+        assertEquals(emptyList<String>(), EthaSubscription.afterImport(listOf(s("1", a, false)), a, added = true))   // its first fetch failed: it stays, Paste tries again
+        // the next subscription arrived with lines: the one before goes, whatever its state
+        assertEquals(listOf("1"), EthaSubscription.afterImport(listOf(s("1", a, true), s("2", b, true)), b, added = true))
+        assertEquals(listOf("1"), EthaSubscription.afterImport(listOf(s("1", a, false), s("2", b, true)), b, added = true))
+        // an unknown code, a refusal, no network: the new one goes and the old one stays
+        assertEquals(listOf("2"), EthaSubscription.afterImport(listOf(s("1", a, true), s("2", b, false)), b, added = true))
+        // a phone that an earlier version left with two: taking the second one's code again makes it the one
+        assertEquals(listOf("1"), EthaSubscription.afterImport(listOf(s("1", a, true), s("2", b, true)), b, added = false))
+        assertEquals(listOf("2"), EthaSubscription.afterImport(listOf(s("1", a, true), s("2", b, true)), a, added = false))
+        // already stored and without lines (a fetch that failed): nothing is thrown away on a second failure
+        assertEquals(emptyList<String>(), EthaSubscription.afterImport(listOf(s("1", a, true), s("2", b, false)), b, added = false))
+        // three stored: all the others go
+        assertEquals(listOf("1", "2"), EthaSubscription.afterImport(listOf(s("1", a, true), s("2", b, true), s("3", c, true)), c, added = true))
+        // the same account under another name or an earlier address is the same account
+        assertEquals(listOf("1"), EthaSubscription.afterImport(listOf(s("1", a, true), s("2", b, true)), b.substringBefore('#'), added = true))
+        // another provider's subscription (expert mode) is never touched, and is no reason to remove ours
+        assertEquals(emptyList<String>(), EthaSubscription.afterImport(listOf(s("9", foreign, true), s("1", a, true)), a, added = true))
+        assertEquals(listOf("1"), EthaSubscription.afterImport(listOf(s("9", foreign, true), s("1", a, true), s("2", b, true)), b, added = true))
+        // a link that is not stored at all (the import stored nothing): nothing to do
+        assertEquals(emptyList<String>(), EthaSubscription.afterImport(listOf(s("1", a, true)), b, added = true))
+        assertEquals(emptyList<String>(), EthaSubscription.afterImport(emptyList(), a, added = true))
+    }
+
     @Test
     fun applyHeadersFillsTheItemAndLeavesItAloneOtherwise() {
         val sub = SubscriptionItem(remarks = "EthaVPN", url = "https://x/sub/0123456789abcdef")

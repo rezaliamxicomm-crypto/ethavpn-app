@@ -116,11 +116,61 @@ object EthaSubscription {
     // Direction and joining marks a right-to-left message leaves around a copied link: not spaces, never part of a link
     private const val INVISIBLE = "​‌‍‎‏‪‫‬‭‮⁦⁧⁨⁩﻿"
 
-    /** The link inside pasted text (a Telegram message adds words, punctuation and invisible marks around it); an earlier address comes back on the current one. */
+    // 4.0.0 (the operator's word: no address in the chat): the bot hands out the token alone — "the code" — in place of a link
+    private val CODE = Regex("[0-9a-fA-F]{32}")
+    // what may stand around a code in a copied or forwarded message: quotes, brackets, a colon, the punctuation of a sentence
+    private const val AROUND_CODE = "`'\"«»()[]<>:.,،؛"
+
+    /**
+     * A subscription code — the token of our link by itself, 32 hexadecimal characters — as the link the app uses:
+     * https://<ETHA_SUB_HOST>/sub/<the code in lower case>. Anything else: null. The service makes every token that way;
+     * a shorter or longer run of characters is no code, so a word or a number that was copied is never taken for one.
+     */
+    fun linkOfCode(text: String?): String? {
+        val code = text?.filterNot { it in INVISIBLE }?.trim()?.trim { it in AROUND_CODE } ?: return null
+        return if (CODE.matches(code)) "https://${AppConfig.ETHA_SUB_HOST}${AppConfig.ETHA_SUB_PATH}${code.lowercase(Locale.ROOT)}" else null
+    }
+
+    /**
+     * The link inside pasted text (a Telegram message adds words, punctuation and invisible marks around it); an earlier
+     * address comes back on the current one, and a code (linkOfCode, 4.0.0) as its link. What is found first is taken.
+     */
     fun extractSubLink(text: String?): String? =
         text?.split(Regex("\\s+"))
             ?.map { piece -> piece.filterNot { it in INVISIBLE }.trim().trimEnd('.', ',', ')', ']', '؛', '،') }
-            ?.firstNotNullOfOrNull { if (isSubLink(it)) it else migratedUrl(it) }
+            ?.firstNotNullOfOrNull { if (isSubLink(it)) it else (migratedUrl(it) ?: linkOfCode(it)) }
+
+    /**
+     * Whether a stored subscription has ended: past its expiry — the box's signed refusal sets the expiry to the past too
+     * (AngConfigManager.expired) — or its data used up. A figure that never came (-1) and "no expiry" / "unlimited" (0) are no end.
+     */
+    fun ended(item: SubscriptionItem, nowSec: Long = System.currentTimeMillis() / 1000): Boolean {
+        if (daysLeft(item.expire, nowSec) == 0L) return true
+        return item.total > 0 && maxOf(0L, item.download) + maxOf(0L, item.upload) >= item.total
+    }
+
+    /** What is stored, for afterImport: a subscription's id, its link, and whether it holds any line. */
+    data class Stored(val guid: String, val url: String, val hasLines: Boolean)
+
+    /**
+     * Pure — 4.0.0, the operator's word ("as the iPhone does"): a phone holds one account of ours, the one taken last.
+     * Asked after the fetch of a link or a code that was just taken (`link`; `added`: this import stored it, it was not
+     * there before). When that account has lines, every other subscription of ours goes — the one that ended, or a second
+     * one an earlier version stored behind it and never used. When it has none (an unknown code, a refusal, no network)
+     * and this import added it, it is the new one that goes and what was there stays: a wrong code never costs a
+     * subscription. Another provider's subscription (expert mode) is never touched. Returns the ids to remove.
+     */
+    fun afterImport(stored: List<Stored>, link: String, added: Boolean): List<String> {
+        val ours = stored.filter { isSubLink(it.url) }
+        val taken = ours.firstOrNull { sameAccount(it.url, link) } ?: return emptyList()
+        val others = ours.filter { it.guid != taken.guid }
+        return when {
+            others.isEmpty() -> emptyList()
+            taken.hasLines -> others.map { it.guid }
+            added -> listOf(taken.guid)
+            else -> emptyList()
+        }
+    }
 
     /** Copies what the headers say onto the item. Returns true when at least one known header was present. */
     fun applyHeaders(sub: SubscriptionItem, headers: Map<String, String>): Boolean {
@@ -188,6 +238,31 @@ object EthaSubscription {
                 changed = true
             }
         return changed
+    }
+
+    /**
+     * afterImport on the phone's storage (4.0.0), after the fetch of a link or a code that was just taken. True when
+     * another account's subscription went: the one taken is now the phone's. What belonged to the old account goes with
+     * it — its servers and its background refresh (removeSubscription), the chosen line when it was one of its lines and
+     * the time of the last test — and the running core is to be restarted, since it holds the old account's lines
+     * (PREF_ETHA_LINES_CHANGED, which Home, the updater and Auto all act on).
+     */
+    fun settle(link: String, added: Boolean): Boolean {
+        val stored = MmkvManager.decodeSubscriptions().map {
+            Stored(it.guid, migratedUrl(it.subscription.url) ?: it.subscription.url, MmkvManager.decodeServerList(it.guid).isNotEmpty())
+        }
+        val gone = afterImport(stored, link, added)
+        if (gone.isEmpty()) return false
+        gone.forEach {
+            SubscriptionUpdater.cancelOne(subId = it)
+            MmkvManager.removeSubscription(it)
+        }
+        val kept = stored.firstOrNull { it.guid !in gone && isSubLink(it.url) && sameAccount(it.url, link) } ?: return false   // the taken one went: nothing changed hands
+        if (!selectedIsIn(kept.guid)) MmkvManager.setSelectServer("")
+        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_PINNED, false)
+        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LAST_TEST, 0L)
+        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, true)
+        return true
     }
 
     /**

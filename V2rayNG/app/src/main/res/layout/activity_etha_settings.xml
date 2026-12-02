@@ -86,6 +86,27 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- 4.0.0: a code for a phone that already holds a subscription (the empty card has Paste and Scan only while there is none) -->
+        <LinearLayout
+            android:id="@+id/layout_code"
+            style="@style/EthaSettingsRow">
+            <ImageView style="@style/EthaSettingsIcon" app:srcCompat="@drawable/ic_add_24dp" />
+            <LinearLayout style="@style/EthaSettingsText">
+                <TextView style="@style/EthaSettingsTitle" android:text="@string/etha_settings_code" />
+                <TextView style="@style/EthaSettingsSummary" android:text="@string/etha_settings_code_hint" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/layout_scan"
+            style="@style/EthaSettingsRow">
+            <ImageView style="@style/EthaSettingsIcon" app:srcCompat="@drawable/ic_scan_24dp" />
+            <LinearLayout style="@style/EthaSettingsText">
+                <TextView style="@style/EthaSettingsTitle" android:text="@string/etha_scan_qr" />
+                <TextView style="@style/EthaSettingsSummary" android:text="@string/etha_settings_scan_hint" />
+            </LinearLayout>
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/layout_delete"
             style="@style/EthaSettingsRow">

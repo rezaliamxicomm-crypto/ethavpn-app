@@ -460,13 +460,13 @@
 
     <!-- EthaVPN -->
     <string name="etha_empty_title">تقریباً تمام است</string>
-    <string name="etha_empty_hint">👇 روی «چسباندن لینک» بزنید؛ همین.</string>
-    <string name="etha_link_box_title">لینک خود را اضافه کنید</string>
-    <string name="etha_link_box_text">لینکی برای چسباندن پیدا نشد. آن را همین‌جا بچسبانید یا بنویسید، یا تلگرام را باز کنید و روی لینک خود بزنید؛ SkyRay باز می‌شود.</string>
-    <string name="etha_link_box_hint">https://…</string>
+    <string name="etha_empty_hint">👇 روی «چسباندن کد» بزنید؛ همین.</string>
+    <string name="etha_link_box_title">کد اشتراک خود را اضافه کنید</string>
+    <string name="etha_link_box_text">کدی برای چسباندن پیدا نشد. آن را همین‌جا بچسبانید یا بنویسید، یا تلگرام را باز کنید، در ربات روی ⚡ بزنید و برگردید.</string>
+    <string name="etha_link_box_hint">کد اشتراک</string>
     <string name="etha_link_box_add">افزودن</string>
     <string name="etha_link_box_telegram">باز کردن تلگرام</string>
-    <string name="etha_paste_link">چسباندن لینک</string>
+    <string name="etha_paste_link">چسباندن کد</string>
     <string name="etha_scan_qr">اسکن کد QR</string>
     <string name="etha_connect">اتصال</string>
     <string name="etha_disconnect">قطع اتصال</string>
@@ -486,7 +486,7 @@
     <string name="etha_support">پشتیبانی</string>
     <string name="etha_advanced">پیشرفته (سرورها، تنظیمات)</string>
     <string name="etha_keep_line">همین سرور بماند</string>
-    <string name="etha_link_invalid">این لینک EthaVPN نیست</string>
+    <string name="etha_link_invalid">این کد اشتراک SkyRay نیست</string>
     <string name="etha_link_added">اشتراک اضافه شد</string>
     <string name="etha_no_line">هیچ خطی جواب نداد. اینترنت را بررسی کنید و دوباره امتحان کنید.</string>
     <string name="etha_switched">به %s تغییر کرد</string>
@@ -532,7 +532,10 @@
     <string name="etha_privacy_policy">حریم خصوصی</string>
     <string name="etha_delete_account">حذف حساب</string>
     <string name="etha_delete_account_hint">اشتراک و همه‌ی اطلاعات آن از این گوشی پاک می‌شود</string>
-    <string name="etha_delete_account_confirm">اشتراک، سرورها و همه‌ی اطلاعات حساب از این گوشی پاک می‌شود. لینک شما در تلگرام همچنان کار می‌کند و هر وقت خواستید دوباره اضافه می‌شود.</string>
+    <string name="etha_settings_code">افزودن کد اشتراک</string>
+    <string name="etha_settings_code_hint">کدی را که از ربات گرفته‌اید بچسبانید یا بنویسید. جای اشتراک فعلی این گوشی را می‌گیرد</string>
+    <string name="etha_settings_scan_hint">کد را از صفحه‌ی دیگری اسکن کنید. جای اشتراک فعلی این گوشی را می‌گیرد</string>
+    <string name="etha_delete_account_confirm">اشتراک، سرورها و همه‌ی اطلاعات حساب از این گوشی پاک می‌شود. کد شما در تلگرام همچنان کار می‌کند و هر وقت خواستید دوباره اضافه می‌شود.</string>
     <string name="etha_delete_account_do">حذف</string>
     <string name="etha_delete_account_done">حساب از این گوشی پاک شد</string>
     <string name="etha_expert_on">حالت حرفه‌ای روشن شد: «پیشرفته (v2rayNG)» در تنظیمات آمد</string>
@@ -575,7 +578,7 @@
     <string name="etha_server_notapplied">تغییر سرور انجام نشد. دوباره تلاش کنید.</string>
     <string name="etha_exit_down_hint">سروری که انتخاب کرده‌اید پاسخ نمی‌دهد. سرور دیگری انتخاب کنید یا منتظر بمانید.</string>
     <string name="etha_devices_title">سقف دستگاه‌ها پر شده</string>
-    <string name="etha_devices_text">این لینک هم‌اکنون روی %1$d گوشی استفاده می‌شود؛ سقف %2$d است. یکی از گوشی‌ها را در ربات تلگرام حذف کنید یا از پشتیبانی بپرسید.</string>
+    <string name="etha_devices_text">این اشتراک هم‌اکنون روی %1$d گوشی استفاده می‌شود؛ سقف %2$d است. یکی از گوشی‌ها را در ربات تلگرام حذف کنید یا از پشتیبانی بپرسید.</string>
     <string name="etha_devices_bot">باز کردن ربات</string>
     <string name="etha_update_title">به‌روزرسانی اسکای‌ری</string>
     <string name="etha_update_text">این نسخه دیگر با سرویس کار نمی‌کند. برای ادامه‌ی اتصال به‌روزرسانی کنید.</string>
