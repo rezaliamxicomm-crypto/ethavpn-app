@@ -19,28 +19,53 @@ class AutoCalmTest {
     @Test
     fun otherLinesWaitWhileBytesMove() {
         // a line answers, the customer is using the phone: the lines wait
-        assertFalse(AutoCalm.applyNow(searchingForMs = null, sinceTrafficMs = 0L, confirmedNone = false))
-        assertFalse(AutoCalm.applyNow(null, 5_000L, false))
-        assertFalse(AutoCalm.applyNow(null, AutoCalm.QUIET_APPLY_MS - 1, false))
-        // nothing has moved for the quiet window: now
-        assertTrue(AutoCalm.applyNow(null, AutoCalm.QUIET_APPLY_MS, false))
-        assertTrue(AutoCalm.applyNow(null, 3_600_000L, false))
+        assertFalse(AutoCalm.applyNow(searchingForMs = null, quietForMs = 0L, screenOff = false, confirmedNone = false))
+        assertFalse(AutoCalm.applyNow(null, 5_000L, screenOff = true, confirmedNone = false))
+        assertFalse(AutoCalm.applyNow(null, AutoCalm.QUIET_APPLY_MS - 1, screenOff = true, confirmedNone = false))
+        // the screen is off and nothing has moved for the quiet window: now
+        assertTrue(AutoCalm.applyNow(null, AutoCalm.QUIET_APPLY_MS, screenOff = true, confirmedNone = false))
+        assertTrue(AutoCalm.applyNow(null, 3_600_000L, screenOff = true, confirmedNone = false))
+    }
+
+    @Test
+    fun withTheScreenOnHalfAMinuteOfReadingIsNotAQuietMoment() {
+        // somebody reads a page: no byte for half a minute, the screen on — a restart would show as "Connecting…" in the app that is open
+        assertFalse(AutoCalm.applyNow(null, AutoCalm.QUIET_APPLY_MS, screenOff = false, confirmedNone = false))
+        assertFalse(AutoCalm.applyNow(null, 120_000L, screenOff = false, confirmedNone = false))
+        assertFalse(AutoCalm.applyNow(null, AutoCalm.QUIET_AWAKE_MS - 1, screenOff = false, confirmedNone = false))
+        // a phone left lying awake: five minutes without a byte
+        assertTrue(AutoCalm.applyNow(null, AutoCalm.QUIET_AWAKE_MS, screenOff = false, confirmedNone = false))
     }
 
     @Test
     fun aSearchTakesTheLinesOnlyWhenTheLinkAnsweredOrItHasLasted() {
         // a search that has just begun: a lift is over in seconds, and what is open would survive it
-        assertFalse(AutoCalm.applyNow(searchingForMs = 0L, sinceTrafficMs = 0L, confirmedNone = false))
-        assertFalse(AutoCalm.applyNow(9_000L, 0L, false))
-        // apps that ask a dead line in vain are traffic: the quiet window is not what a search waits for
-        assertFalse(AutoCalm.applyNow(9_000L, 3_600_000L, false))
-        assertFalse(AutoCalm.applyNow(AutoCalm.PENDING_IN_SEARCH_MS - 1, 3_600_000L, false))
-        // the link has answered and no line of the set held did: it is the lines
-        assertTrue(AutoCalm.applyNow(2_000L, 0L, confirmedNone = true))
+        assertFalse(AutoCalm.applyNow(searchingForMs = 0L, quietForMs = 0L, screenOff = false, confirmedNone = false))
+        assertFalse(AutoCalm.applyNow(9_000L, 0L, screenOff = true, confirmedNone = false))
+        // apps that ask a dead line in vain are traffic, and a search is no quiet moment: neither the quiet window nor the screen decides
+        assertFalse(AutoCalm.applyNow(9_000L, 3_600_000L, screenOff = true, confirmedNone = false))
+        assertFalse(AutoCalm.applyNow(AutoCalm.PENDING_IN_SEARCH_MS - 1, 3_600_000L, screenOff = true, confirmedNone = false))
+        // the link has answered and no line of the set held is proved to carry: it is the lines
+        assertTrue(AutoCalm.applyNow(2_000L, 0L, screenOff = false, confirmedNone = true))
         // …or the search has gone on
-        assertTrue(AutoCalm.applyNow(AutoCalm.PENDING_IN_SEARCH_MS, 0L, false))
+        assertTrue(AutoCalm.applyNow(AutoCalm.PENDING_IN_SEARCH_MS, 0L, screenOff = false, confirmedNone = false))
         // a confirmation is its own word, searching or not (the caller asks it only while searching)
-        assertTrue(AutoCalm.applyNow(null, 0L, confirmedNone = true))
+        assertTrue(AutoCalm.applyNow(null, 0L, screenOff = false, confirmedNone = true))
+    }
+
+    @Test
+    fun oneAnswerInTheShortWindowIsNotAVerdict() {
+        // three backups (the usual): one answer beside a silent line in use is the race the line in use loses in a bad second of the radio
+        assertFalse(AutoCalm.othersClearlyAnswer(backups = 3, answered = 0))
+        assertFalse(AutoCalm.othersClearlyAnswer(3, 1))
+        assertTrue(AutoCalm.othersClearlyAnswer(3, 2))
+        assertTrue(AutoCalm.othersClearlyAnswer(3, 3))
+        // two backups: both; one backup (a subscription of two lines): that one
+        assertFalse(AutoCalm.othersClearlyAnswer(2, 1))
+        assertTrue(AutoCalm.othersClearlyAnswer(2, 2))
+        assertTrue(AutoCalm.othersClearlyAnswer(1, 1))
+        assertFalse(AutoCalm.othersClearlyAnswer(1, 0))
+        assertFalse(AutoCalm.othersClearlyAnswer(0, 0))
     }
 
     @Test
@@ -74,6 +99,7 @@ class AutoCalmTest {
     @Test
     fun theWindowsAreWhatTheNotesSay() {
         assertEquals(30_000L, AutoCalm.QUIET_APPLY_MS)
+        assertEquals(300_000L, AutoCalm.QUIET_AWAKE_MS)
         assertEquals(30_000L, AutoCalm.PENDING_IN_SEARCH_MS)
         assertEquals(10_000L, AutoCalm.SEARCH_SHOWN_AFTER_MS)
     }

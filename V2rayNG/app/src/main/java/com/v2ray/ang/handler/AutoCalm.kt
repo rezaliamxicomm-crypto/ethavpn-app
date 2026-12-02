@@ -23,12 +23,22 @@ package com.v2ray.ang.handler
  *    no line of the set held does, or the search has gone on ([applyNow]);
  *  - **other lines wait for a quiet moment** — a fetch that brings another set no longer restarts the core while bytes
  *    move through it ([applyNow]): the set held goes on working, and the engine watches its lines as it always did.
+ *    Quiet is half a minute without a byte with the screen off (five minutes with it on), by the engine's own watching.
+ *    In a search the lines that wait are the rescue: they are left waiting only for a line of the set held that is
+ *    PROVED to carry (a pull) — a line the network has soft-killed answers a probe and carries nothing;
+ *  - **one answer is not a verdict** — after a stall alarm new connections leave the line in use at once only when
+ *    two of the three backups answered ([othersClearlyAnswer]); with one, the line in use is asked once more, alone.
  *    Another country, another account and another user id restart at once, as before: what is open must not stay where it
  *    was opened, and an id the box has replaced is refused from that moment (EthaReport.userIds).
  */
 object AutoCalm {
-    /** No byte through the tunnel for this long: nothing the customer is doing would be cut by a restart of the core. */
+    /** No byte through the tunnel for this long, with the screen off: nothing the customer is doing would be cut by a restart
+     *  of the core. */
     const val QUIET_APPLY_MS = 30_000L
+
+    /** …and with the screen on, this long: a phone left lying awake. Thirty seconds of reading a page are not that — a restart
+     *  then shows as "Connecting…" in whatever app is open. */
+    const val QUIET_AWAKE_MS = 300_000L
 
     /** A search this old takes the lines that wait, whether or not the link has answered since they came. */
     const val PENDING_IN_SEARCH_MS = 30_000L
@@ -43,15 +53,26 @@ object AutoCalm {
 
     /**
      * Other lines have come from the box while the core runs on the ones it started with: restart on them now?
-     * [searchingForMs]: how long the engine has been searching, null when a line answers. [sinceTrafficMs]: how long ago
-     * a byte last moved through the tunnel, either way. [confirmedNone]: the link has just answered and no line of the
-     * set held did (the phone's own network is alive: it is the lines).
+     * [searchingForMs]: how long the engine has been searching, null when a line answers. [quietForMs]: for how long the
+     * engine has WATCHED the tunnel carry nothing, either way — its clock begins again at every byte and at every gap in
+     * the watching (a phone that slept was quiet, but the moment it wakes is the moment somebody picks it up).
+     * [screenOff]: the screen is off (false where the system cannot say). [confirmedNone]: the link has just answered and
+     * no line of the set held is proved to carry (the phone's own network is alive: it is the lines).
      */
-    fun applyNow(searchingForMs: Long?, sinceTrafficMs: Long, confirmedNone: Boolean): Boolean = when {
+    fun applyNow(searchingForMs: Long?, quietForMs: Long, screenOff: Boolean, confirmedNone: Boolean): Boolean = when {
         confirmedNone -> true
         searchingForMs != null -> searchingForMs >= PENDING_IN_SEARCH_MS
-        else -> sinceTrafficMs >= QUIET_APPLY_MS
+        else -> quietForMs >= QUIET_APPLY_MS && (screenOff || quietForMs >= QUIET_AWAKE_MS)
     }
+
+    /**
+     * The failover's short window, after a stall alarm: the line in use was silent and [answered] of [backups] other
+     * lines answered. Is that clearly this line and not the phone's own network? Until 3.1.1 one answer was enough —
+     * a race the line in use, which must answer by itself, loses to "any one of three" in every bad second of the
+     * phone's radio. Two answers (every one, where there are fewer than two backups) are a network that works. With
+     * fewer the line in use is asked once more, alone, before anything moves.
+     */
+    fun othersClearlyAnswer(backups: Int, answered: Int): Boolean = answered > 0 && answered >= minOf(2, backups)
 
     /** Is a search said on the screen? [confirmed]: the link has answered in this search and no line did. */
     fun shown(searchingForMs: Long, confirmed: Boolean): Boolean = confirmed || searchingForMs >= SEARCH_SHOWN_AFTER_MS

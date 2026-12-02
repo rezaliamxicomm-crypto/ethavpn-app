@@ -119,6 +119,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  *         a byte, or in a search once the link has answered and no line of the set held does (confirmLocked), or once the
  *         search has lasted PENDING_IN_SEARCH_MS. Another country, another account or another user id restarts at once, as
  *         before (PREF_ETHA_RESTART_NOW);
+ *       · one answer is not a verdict: after a stall alarm new connections leave the line in use at once only when two of the
+ *         three backups answered; with one, the line in use is asked once more, alone (AutoCalm.othersClearlyAnswer);
+ *       · in a search the lines that wait are the rescue: they are left waiting only for a line of the set held that is proved
+ *         to carry (heldLineCarriesOrTakeNewLocked) — a probe's answer is not that;
+ *       · quiet, for the lines that wait, is the engine's own watching (quietSince) with the screen off — or five minutes of it
+ *         with the screen on;
  *       · the stall alarm has a key of its own, `alarm` (AutoPolicy.alarmOn): the box holds `stallon` at 0 for 3.1.1 and 3.1.2.
  *
  * Nobody picks a line by hand any more (2.0.0): the customer sees no line name, only the latency. Every decision runs
@@ -179,6 +185,10 @@ class EthaAuto(
     private val rateSamples = ArrayDeque<Pair<Long, Long>>()      // monotonic time, bytes down (the rate window)
     @Volatile private var passRateKbps = 0L
     @Volatile private var lastTrafficAt = mono()
+    // 4.0.0: since when the engine has WATCHED the tunnel carry nothing. Begun again at every byte and at every gap in the watching
+    // (a sleep, a held tick): a phone that slept was quiet, but the moment it wakes is the moment somebody picks it up — no restart
+    // for other lines is timed by the sleep (AutoCalm.applyNow)
+    @Volatile private var quietSince = mono()
     // 3.1.1: when payload last came BACK. The engine now sees traffic on every phone, and apps that go on asking a dead line
     // in vain are traffic too — enough for the trickle (the radio is up anyway), not for a search's ten-minute rules, which
     // hold a phone with no way out from calling every minute for hours: those ask whether anything came back.
@@ -422,9 +432,10 @@ class EthaAuto(
             }
             storeDiffered = differs
         }
-        // 4.0.0: other lines wait until nothing would be cut by taking them — no byte for a while, or a search that has gone on
-        if (linesPending && AutoCalm.applyNow(if (searching) searchingForMs(now) else null, now - lastTrafficAt, confirmedNone = false)) {
-            applyLinesLocked(if (searching) "no line has answered for ${searchingForMs(now) / 1000} s" else "nothing has moved for ${(now - lastTrafficAt) / 1000} s")
+        // 4.0.0: other lines wait until nothing would be cut by taking them — the screen off and no byte for half a minute (five
+        // minutes with it on), by the engine's own watching — or a search that has gone on
+        if (linesPending && AutoCalm.applyNow(if (searching) searchingForMs(now) else null, now - quietSince, screenOff(), confirmedNone = false)) {
+            applyLinesLocked(if (searching) "no line has answered for ${searchingForMs(now) / 1000} s" else "nothing has moved for ${(now - quietSince) / 1000} s")
             return
         }
         if (searching && !searchSaid && stateNow() != "ok") announceState()   // 4.0.0: the search has lasted: the screen is told now
@@ -500,8 +511,9 @@ class EthaAuto(
                 // counters begun again, or a long sleep: what waited before is not this moment's to judge. A tick merely held for
                 // a few seconds (the engine's own measurement) keeps the tunnel's mark: what waited then still waits
                 if (now - lastSampleAt > STALL_FORGET_GAP_MS || up < lastUp || down < lastDown) stallFloor = -1L
+                quietSince = now                                  // 4.0.0: nothing was watched across the gap
             }
-            if (!first && (up != lastUp || down != lastDown)) lastTrafficAt = now
+            if (!first && (up != lastUp || down != lastDown)) { lastTrafficAt = now; quietSince = now }
             if (!first && down != lastDown) lastBackAt = now
             lastSampleAt = now; lastUp = up; lastDown = down
             if (tcp != null) {
@@ -638,23 +650,40 @@ class EthaAuto(
         val out = measureOnce(which, which.size, if (schedule.fallback) AppConfig.ETHA_PROBE_FALLBACK_URL else AppConfig.ETHA_PROBE_URL, policy.failoverMs.toLong())
         if (out.isEmpty()) return
         record(out, which, condemn = false)                 // a 1.5-s window: answers count, failures do not
-        if (!currentFailed && answers(out, cur.guid)) {
-            // the line in use answers its HEAD; after a stall that is not the whole story — a line the network has soft-killed answers
-            // a HEAD and carries nothing (2.1.2): the pull is the second opinion, and only a pull that fails lets the failover go on
-            val p = if (reason == "stall") pullLocked(cur, "s") else null
-            if (reason != "stall" || p == null || p.carries) {
-                stallQuietUntil = mono() + STALL_FALSE_ALARM_REST_MS
-                LogUtil.i(AppConfig.TAG, "Auto: ${nameOf(current)} answers within ${policy.failoverMs} ms ($reason): staying")
-                if (p?.endLetter == "w") slowEscapeLocked("slow under a stall")   // it carries, slowly: a faster line may take over
-                return
-            }
-            pullFailedAt[cur.guid] = mono()
-            LogUtil.w(AppConfig.TAG, "Auto: ${nameOf(current)} answers but carries nothing: the stall is real")
-        }
+        if (!currentFailed && answers(out, cur.guid) && curStaysLocked(cur, reason, policy.failoverMs.toLong())) return
         val answered = backups.filter { answers(out, it.guid) }.sortedBy { out[it.guid] ?: Long.MAX_VALUE }
+        // 4.0.0 — one answer is not a verdict. After a stall alarm the line in use was silent in the short window and fewer than two
+        // backups were heard: that is the race it loses in every bad second of the phone's own radio (it must answer by itself, "the
+        // backups" need only one of three). It is asked once more, alone, in the sweep's window, before anything moves; silent again,
+        // new connections go to the backup that answered — three seconds later than they used to, in the one case where they should
+        if (reason == "stall" && !currentFailed && !pullFailedNow(cur.guid) && answered.isNotEmpty() && !AutoCalm.othersClearlyAnswer(backups.size, answered.size)) {
+            val window = minOf(policy.probeTimeoutMs, SWEEP_TIMEOUT_MS)
+            val again = measureOnce(listOf(cur), 1, if (schedule.fallback) AppConfig.ETHA_PROBE_FALLBACK_URL else AppConfig.ETHA_PROBE_URL, window)
+            if (answers(again, cur.guid)) {
+                record(again, listOf(cur), condemn = false)
+                if (curStaysLocked(cur, reason, window)) return
+            }
+        }
         if (moveToFirstThatCarries(cur, answered, "failover after $reason", curAlive = false)) return
         // neither the line in use nor a backup: every line at once, and whether it is the probe target that is down
         sweepLocked(cur, backups, reason)
+    }
+
+    /** The line in use has answered its HEAD within [windowMs]. After a stall that is not the whole story — a line the network has
+     *  soft-killed answers a HEAD and carries nothing (2.1.2): the pull is the second opinion. True: it stays, the alarm rests a
+     *  minute (and a line that carries slowly may be left for a faster one). False: it answers and its bytes stopped — the stall
+     *  is real, and the failover goes on. */
+    private fun curStaysLocked(cur: Line, reason: String, windowMs: Long): Boolean {
+        val p = if (reason == "stall") pullLocked(cur, "s") else null
+        if (reason != "stall" || p == null || p.carries) {
+            stallQuietUntil = mono() + STALL_FALSE_ALARM_REST_MS
+            LogUtil.i(AppConfig.TAG, "Auto: ${nameOf(cur.guid)} answers within $windowMs ms ($reason): staying")
+            if (p?.endLetter == "w") slowEscapeLocked("slow under a stall")   // it carries, slowly: a faster line may take over
+            return true
+        }
+        pullFailedAt[cur.guid] = mono()
+        LogUtil.w(AppConfig.TAG, "Auto: ${nameOf(cur.guid)} answers but carries nothing: the stall is real")
+        return false
     }
 
     /** A line whose pull failed — it answers and carries nothing — is not believed by its HEAD for PULL_FAILED_FOR_MS: not taken
@@ -851,6 +880,7 @@ class EthaAuto(
         if (among.any { answers(seen, it.guid) }) {
             record(seen, among, condemn = false)
             val best = among.filter { answers(seen, it.guid) }.minByOrNull { seen[it.guid] ?: Long.MAX_VALUE }
+            if (best != null && linesPending && !heldLineCarriesOrTakeNewLocked(best)) return   // 4.0.0: the rescue waits only for a line proved to carry
             if (best != null && best.guid != current && switchTo(best.guid, "a line answers again")) {
                 decision.moved(mono())
                 movedWhileSearching = true
@@ -858,7 +888,7 @@ class EthaAuto(
             updateSearchingLocked()                              // the search is over: forgiven, reported
             return
         }
-        if (linesPending && AutoCalm.applyNow(searchingForMs(mono()), mono() - lastTrafficAt, confirmedNone = true)) {
+        if (linesPending && AutoCalm.applyNow(searchingForMs(mono()), 0L, screenOff = false, confirmedNone = true)) {
             // 4.0.0: the link answers, no line of the set held does, and the box has already sent others: they are taken now
             applyLinesLocked("the link answers and none of the ${all.size} lines held does")
             return
@@ -939,6 +969,7 @@ class EthaAuto(
         markSearching(true)
         if (searchSteps % 30 == 0) refreshHint()
         val found = which.firstOrNull { answers(out, it.guid) }
+        if (found != null && linesPending && !heldLineCarriesOrTakeNewLocked(found)) return   // 4.0.0: the rescue waits only for a line proved to carry
         if (found != null && found.guid != current) {
             switchTo(found.guid, "a line answers again")
             decision.moved(mono())
@@ -1296,6 +1327,26 @@ class EthaAuto(
         if (!searchSaid && !AutoCalm.shown(searchingForMs(mono()), synchronized(searchFetches) { searchFetches.confirmed })) return "ok"
         searchSaid = true
         return if (outage) "outage" else "searching"
+    }
+
+    /** The screen is off (4.0.0: a restart for other lines waits for that, AutoCalm.applyNow). Where the system cannot say: on. */
+    private fun screenOff(): Boolean = try {
+        !(service.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+    } catch (_: Exception) {
+        false
+    }
+
+    /** 4.0.0 — in a search, with other lines waiting (the box's rescue), a line of the set held has answered a probe. That is not
+     *  enough to leave the rescue waiting: a line the network has soft-killed answers a HEAD and carries nothing (2.1.2), and the
+     *  search would end on it again and again while the customer's apps ask in vain. The line is pulled. True: it carries — the
+     *  search may end on it, and the lines wait for a quiet moment. False: it carries nothing, or no pull is to be had (the hour's
+     *  budget, the fallback target) — the lines the box sent have been taken, the core restarts, and the caller is done. */
+    private fun heldLineCarriesOrTakeNewLocked(line: Line): Boolean {
+        val p = pullLocked(line, "w")
+        if (p != null && p.carries) return true
+        if (p != null) { condemn(line.guid); pullFailedAt[line.guid] = mono() }
+        applyLinesLocked(if (p == null) "${nameOf(line.guid)} of the set held answers, and nothing can prove that it carries" else "${nameOf(line.guid)} of the set held answers and carries nothing")
+        return false
     }
 
     /** How long this search has gone on — from its own beginning, across a restart of the core on other lines (AutoSchedule). */
