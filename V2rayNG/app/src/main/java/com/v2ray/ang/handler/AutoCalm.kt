@@ -17,10 +17,14 @@ package com.v2ray.ang.handler
  *    a line that stays silent then failed ([moveTrigger] "failover": the box counts it, one quiet fetch follows); one
  *    that answers was a moment ("stall": nothing is held against it and the box counts nothing). A line whose own bytes
  *    stopped in a pull needs no second question;
- *  - **nothing answers is not yet "the lines failed"** — a search begins as before, but the line in use is held as
- *    failed only when its bytes stopped, the screen says "searching" only once the search has lasted or the link has
- *    answered and no line has ([shown]), and lines the box sends meanwhile are taken only when the link has answered and
- *    no line of the set held does, or the search has gone on ([applyNow]);
+ *  - **nothing answers is looked at twice, and is not yet "the lines failed"** — in six searches of seven that began in
+ *    the middle of use, a probe of the phone reached the box before the box had even heard of the search, or within two
+ *    seconds after: the lines carried, and the round trip had only been slower than the window for a moment. So a sweep
+ *    that finds no line calls nothing a search: every line is asked once more [SECOND_LOOK_MS] later, and only then does
+ *    a search begin — no report, no call to the box and no word on the screen for a slow moment. In the search the line
+ *    in use is held as failed only when its bytes stopped, the screen says "searching" once the search has lasted or the
+ *    link has answered and no line has ([shown]), and lines the box sends meanwhile are taken only when the link has
+ *    answered and no line of the set held is proved to carry, or the search has gone on ([applyNow]);
  *  - **other lines wait for a quiet moment** — a fetch that brings another set no longer restarts the core while bytes
  *    move through it ([applyNow]): the set held goes on working, and the engine watches its lines as it always did.
  *    Quiet is half a minute without a byte with the screen off (five minutes with it on), by the engine's own watching.
@@ -43,8 +47,12 @@ object AutoCalm {
     /** A search this old takes the lines that wait, whether or not the link has answered since they came. */
     const val PENDING_IN_SEARCH_MS = 30_000L
 
-    /** A search is said on the screen once it has lasted this long (a lift, a tunnel on the road: the radio is back sooner). */
-    const val SEARCH_SHOWN_AFTER_MS = 10_000L
+    /** A search is said on the screen once it has lasted this long (it begins only after two looks that found nothing: by then
+     *  nothing has answered for some ten seconds). */
+    const val SEARCH_SHOWN_AFTER_MS = 5_000L
+
+    /** Nothing answered: every line is asked once more this long after, and only when that finds nothing too is it a search. */
+    const val SECOND_LOOK_MS = 3_000L
 
     /** The report's trigger for new connections that moved out of a failover: "failover" when the line left failed its
      *  full window after the line taken had carried, "stall" when it answered — the box knows both words and counts a

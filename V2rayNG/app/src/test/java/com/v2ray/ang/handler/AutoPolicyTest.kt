@@ -54,7 +54,10 @@ class AutoPolicyTest {
     /** Samples a second apart: each (up, down, answered) as the tunnel would give them. */
     private fun run(rows: List<Triple<Long, Long, Long>>): List<AutoPolicy.StallSample> =
         rows.mapIndexed { i, (up, down, answered) -> AutoPolicy.StallSample(1_000_000L + i * 1000L, up, down, answered) }
-    private fun stalled(rows: List<Triple<Long, Long, Long>>, policy: AutoPolicy = p): Boolean = run(rows).let { policy.stalled(it, it.last().atMs) }
+    /** The rule itself is tested with the alarm switched on — since 4.0.0 it ships off and the box turns it on; [armed] false asks the policy as it is. */
+    private fun stalled(rows: List<Triple<Long, Long, Long>>, policy: AutoPolicy = p, armed: Boolean = true): Boolean =
+        run(rows).let { (if (armed) policy.copy(alarmOn = 1) else policy).stalled(it, it.last().atMs) }
+    private val on = AutoPolicy(alarmOn = 1)
     private fun times(n: Int, row: Triple<Long, Long, Long>) = List(n) { row }
     private val quiet = Triple(5000L, 9000L, 5000L)             // 5000 sent and answered
     private val waiting = Triple(8000L, 9000L, 5000L)           // 3000 more gone out, nothing back
@@ -66,7 +69,7 @@ class AutoPolicyTest {
         assertTrue(stalled(listOf(quiet) + times(5, waiting)))
         assertFalse(stalled(listOf(quiet) + times(5, waiting) + Triple(8000L, 9001L, 8000L)))   // one byte back and the waiting is over
         assertFalse(stalled(listOf(quiet) + times(12, Triple(6500L, 9000L, 5000L))))            // too little waiting, however long
-        assertFalse(stalled(listOf(waiting))); assertFalse(p.stalled(emptyList(), 1_000_000L))
+        assertFalse(stalled(listOf(waiting))); assertFalse(on.stalled(emptyList(), 1_000_000L))
     }
 
     @Test
@@ -140,17 +143,21 @@ class AutoPolicyTest {
     @Test
     fun theBoxCanQuietTheDetectorOfThisVersion() {
         val rows = listOf(quiet) + times(5, waiting)
-        assertEquals(1, AutoPolicy.DEFAULT.alarmOn)
-        assertTrue(stalled(rows, AutoPolicy.DEFAULT))
-        assertFalse(stalled(rows, AutoPolicy.parse("alarm=0")))
-        assertTrue(stalled(rows, AutoPolicy.parse("alarm=1")))
+        // 4.0.0: the alarm ships OFF and the box turns it on (`alarm=1`), for this version alone
+        assertEquals(0, AutoPolicy.DEFAULT.alarmOn)
+        assertTrue(stalled(rows))                                                              // the rows are a stall by the rule…
+        assertFalse(stalled(rows, AutoPolicy.DEFAULT, armed = false))                          // …and the policy as it ships never fires
+        assertFalse(stalled(rows, AutoPolicy.parse("alarm=0"), armed = false))
+        assertTrue(stalled(rows, AutoPolicy.parse("alarm=1"), armed = false))
         assertEquals(1, AutoPolicy.parse("alarm=9").alarmOn); assertEquals(0, AutoPolicy.parse("alarm=-4").alarmOn)
-        assertEquals(1, AutoPolicy.parse("alarm=x").alarmOn)
-        // 4.0.0: `stallon` is the key of 3.1.1 and 3.1.2, which the box holds at 0 (their alarm cost customers their line): this
-        // version does not read it — the row the box sends today leaves this version's alarm on, and `alarm` alone moves it
-        assertTrue(stalled(rows, AutoPolicy.parse("stallon=0")))
-        assertTrue(stalled(rows, AutoPolicy.parse("search=15,sfetch=60,stall=3,timeout=4,stallon=0")))
-        assertFalse(stalled(rows, AutoPolicy.parse("stallon=1,alarm=0")))
+        assertEquals(0, AutoPolicy.parse("alarm=x").alarmOn)
+        // `stallon` is the key of 3.1.1 and 3.1.2, which the box holds at 0 (their alarm cost customers their line): this version
+        // does not read it — neither value of it moves this version's alarm, the row the box sends today leaves it off, and
+        // `alarm` alone turns it on
+        assertFalse(stalled(rows, AutoPolicy.parse("stallon=1"), armed = false))
+        assertFalse(stalled(rows, AutoPolicy.parse("search=15,sfetch=60,stall=3,timeout=4,stallon=0"), armed = false))
+        assertTrue(stalled(rows, AutoPolicy.parse("search=15,sfetch=60,stall=3,timeout=4,stallon=0,alarm=1"), armed = false))
+        assertFalse(stalled(rows, AutoPolicy.parse("stallon=1,alarm=0"), armed = false))
         assertFalse(stalled(rows, AutoPolicy.parse("stall=10")))         // the window follows the header's `stall`, as before
         assertTrue(stalled(listOf(quiet) + times(4, waiting), AutoPolicy.parse("stall=3")))
         assertFalse(stalled(listOf(quiet) + times(3, waiting), AutoPolicy.parse("stall=3")))
@@ -181,7 +188,7 @@ class AutoPolicyTest {
         // a verdict, a change of line, a search's end: the engine marks everything sent so far as answered; the same bytes do not
         // raise the alarm again
         val forgiven = run(listOf(quiet) + times(6, waiting)).map { it.copy(answered = it.up) }
-        assertFalse(p.stalled(forgiven, forgiven.last().atMs))
+        assertFalse(on.stalled(forgiven, forgiven.last().atMs))
         assertEquals(0L, AutoPolicy.StallSample(0, 5000, 9000, 5200).waiting)    // a reading torn between two counters never counts below nothing
     }
 

@@ -111,9 +111,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  *         the line left is asked once more, alone, with the full window (judgeLocked): silent then, it failed — held, reported
  *         as "failover", one quiet fetch; answering, it was a moment — nothing held, reported as "stall", no fetch. A line whose
  *         own bytes stopped in a pull needs no second question;
- *       · nothing answers is not yet "the lines failed": a search begins as before, but the line in use goes into its first
- *         report as a note, held as failed only when its bytes stopped (silentLocked); the screen is told of a search once it
- *         has lasted SEARCH_SHOWN_AFTER_MS or the link has answered and no line has (stateNow);
+ *       · nothing answers is looked at twice, and is not yet "the lines failed": a sweep that finds no line holds its verdict
+ *         and every line is asked once more SECOND_LOOK_MS on (holdLocked); only then does a search begin. In it the line in
+ *         use goes into the first report as a note, held as failed only when its bytes stopped (silentLocked); the screen is
+ *         told of a search once it has lasted SEARCH_SHOWN_AFTER_MS or the link has answered and no line has (stateNow);
  *       · other lines wait for a quiet moment: a fetch that brings another set — the engine's own, Home's, the background
  *         job's — no longer restarts the core while bytes move (linesPending, AutoCalm.applyNow): after QUIET_APPLY_MS without
  *         a byte, or in a search once the link has answered and no line of the set held does (confirmLocked), or once the
@@ -125,7 +126,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  *         to carry (heldLineCarriesOrTakeNewLocked) — a probe's answer is not that;
  *       · quiet, for the lines that wait, is the engine's own watching (quietSince) with the screen off — or five minutes of it
  *         with the screen on;
- *       · the stall alarm has a key of its own, `alarm` (AutoPolicy.alarmOn): the box holds `stallon` at 0 for 3.1.1 and 3.1.2.
+ *       · the stall alarm has a key of its own, `alarm` (AutoPolicy.alarmOn), and ships OFF: the box turns it on for this version
+ *         alone when it is to be tried (it holds `stallon` at 0 for 3.1.1 and 3.1.2). Everything above holds with it on or off —
+ *         the failover is set off by a failed probe of the line in use as well, as in every version.
  *
  * Nobody picks a line by hand any more (2.0.0): the customer sees no line name, only the latency. Every decision runs
  * under one mutex (the tick, a manual test, a network change); the connectivity thread only posts into the engine's scope.
@@ -145,6 +148,9 @@ class EthaAuto(
     data class Line(val guid: String, val tag: String, val order: Int)
 
     private val policy = AutoPolicy.current()
+    // 4.0.0: the alarm ships off and the box turns it on. The tick asks the rule itself (armed), then the policy the last fetch
+    // brought: so the box's `alarm=1` reaches a tunnel that stays up, as its `stallon=0` reached 3.1.1's
+    private val stallRule = policy.copy(alarmOn = 1)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val measuring = Mutex()
     private val byGuid = lines.associateBy { it.guid }
@@ -214,6 +220,11 @@ class EthaAuto(
     // calls) — but the screen's grace and the rule for lines that wait ask how long nothing has answered NOW: on a network that
     // drops again and again (the metro) every gap is a new one, not only the first (the review's finding)
     @Volatile private var searchEnteredAt = 0L
+    // 4.0.0 — nothing answers is looked at twice (AutoCalm.SECOND_LOOK_MS). When a sweep finds no line, nothing is called a search
+    // yet: the verdict is held, the tick asks every line once more three seconds on, and only when that finds nothing too does the
+    // search begin (its report, its call to the box, its word on the screen). Under the mutex.
+    private var silentAt = 0L                                    // when a sweep found no line and held its verdict; 0: nothing is held
+    private var silentReason = ""                                // …and what had set that sweep off
     private var fpCheckedAt = 0L                                 // 4.0.0: when the store's line set was last compared with the one the core started with
     private var storeDiffered = false                            // …and whether it differed then (under the mutex, like fpCheckedAt)
     @Volatile private var markedAt = -1_000_000L                 // when the search's mark was last written
@@ -388,6 +399,7 @@ class EthaAuto(
             health.forgive()
         }
         synchronized(samples) { samples.clear(); rateSamples.clear(); lastSampleAt = 0L; stallFloor = -1L }
+        silentAt = 0L                                             // 4.0.0: a verdict held on the old network is not looked at again on this one (the first pass runs)
         stallQuietUntil = maxOf(stallQuietUntil, mono() + STALL_AFTER_SWITCH_MS)   // …and what the apps send in its first seconds is no measure
         synchronized(recentCurrent) { recentCurrent.clear() }      // the chip's recent readings were the old network's (2.1.3)
         decision.firstSwitchDone = false
@@ -444,11 +456,21 @@ class EthaAuto(
             return
         }
         if (searching && !searchSaid && stateNow() != "ok") announceState()   // 4.0.0: the search has lasted: the screen is told now
+        // 4.0.0 — nothing answers is looked at twice: the second look
+        if (silentAt != 0L) {
+            if (searching) silentAt = 0L                          // a search began by another road (the memory's): nothing is held
+            else if (now - silentAt >= AutoCalm.SECOND_LOOK_MS) {
+                val cur = byGuid[current]
+                if (cur != null) { sweepLocked(cur, emptyList(), silentReason, second = true); return }
+                silentAt = 0L
+            }
+        }
         // the stall detector: on the tunnel's TCP payload counters alone (no samples without them), judged at the newest sample's
         // own time — a tick that waited for a measurement must not judge a shorter window
-        if (!searching && now >= stallQuietUntil && synchronized(samples) { samples.toList().let { it.isNotEmpty() && policy.stalled(it, it.last().atMs) } }) {
-            // …and once more by the policy the last fetch brought, so that the box's word reaches a tunnel that stays up: `alarm` 0
-            // rests the detector a minute (the stored policy is not read every second), a longer `stall` is simply waited out
+        if (!searching && now >= stallQuietUntil && synchronized(samples) { samples.toList().let { it.isNotEmpty() && stallRule.stalled(it, it.last().atMs) } }) {
+            // …and once more by the policy the last fetch brought, so that the box's word reaches a tunnel that stays up: without
+            // `alarm` 1 (the default is off since 4.0.0) the detector rests a minute (the stored policy is not read every second), a
+            // longer `stall` is simply waited out
             val live = AutoPolicy.current()
             if (live.alarmOn <= 0) {
                 stallQuietUntil = now + STALL_FALSE_ALARM_REST_MS
@@ -796,10 +818,14 @@ class EthaAuto(
      *    - the line in use answers in this longer window: after a stall it is pulled like in the failover — it stays when it
      *      carries; otherwise it is left only for a FASTER line that is proved to carry first;
      *    - it does not answer: the fastest line that does takes new connections, pulled after the move;
-     *    - nothing answers on either target: Searching begins, the line in use named in its first report (silentLocked: held
-     *      as failed only when its own bytes stopped — 4.0.0). No failure of this measurement is held against a line or
-     *      reported: nothing here says whether the lines or the phone's own network failed (confirmLocked finds that out). */
-    private fun sweepLocked(cur: Line, tried: List<Line>, reason: String) {
+     *    - nothing answers on either target: the first time, the verdict is held and every line is asked once more three seconds
+     *      on (holdLocked, the tick — 4.0.0); the second time Searching begins, the line in use named in its first report
+     *      (silentLocked: held as failed only when its own bytes stopped). No failure of this measurement is held against a
+     *      line or reported: nothing here says whether the lines or the phone's own network failed (confirmLocked finds out). */
+    private fun sweepLocked(cur: Line, tried: List<Line>, reason: String, second: Boolean = false) {
+        // 4.0.0: a first look found nothing a moment ago and held its verdict — whatever sweeps now is the second look
+        val secondLook = second || silentAt != 0L
+        silentAt = 0L
         val timeout = minOf(policy.probeTimeoutMs, SWEEP_TIMEOUT_MS)
         val onFallback = schedule.fallback
         val control = (listOf(cur) + tried).distinctBy { it.guid }
@@ -821,6 +847,7 @@ class EthaAuto(
             }
             val alive = control.filter { answers(fb, it.guid) }.sortedBy { fb[it.guid] ?: Long.MAX_VALUE }
             if (moveToFirstThatCarries(cur, alive, why, curAlive = false)) return
+            if (!secondLook) { holdLocked(reason, timeout); return }
             silentLocked(cur)
             updateSearchingLocked(force = true, swept = true)
             return
@@ -848,8 +875,21 @@ class EthaAuto(
             return
         }
         if (moveToFirstThatCarries(cur, alive, why, curAlive = false)) return
+        if (!secondLook) { holdLocked(reason, timeout); return }
         silentLocked(cur)
         updateSearchingLocked(force = true, swept = true)
+    }
+
+    /** 4.0.0 — nothing answers is looked at twice. A sweep has found no line: the verdict is held, and the tick asks every line
+     *  once more AutoCalm.SECOND_LOOK_MS on. Until then nothing is a search: no report, no call to the box, no word on the
+     *  screen, nothing held against any line. In six searches of seven that began in the middle of use (two days of 3.1.1),
+     *  a probe of the phone reached the box before the box had even heard of the search, or within two seconds after — the
+     *  lines carried, and the round trip had only been slower than the window for a moment. A phone whose lines are really
+     *  gone calls the box six seconds later than it used to. */
+    private fun holdLocked(reason: String, windowMs: Long) {
+        silentAt = mono()
+        silentReason = reason
+        LogUtil.i(AppConfig.TAG, "Auto: no line answered within $windowMs ms ($reason); every line once more in ${AutoCalm.SECOND_LOOK_MS / 1000} s before anything is called a search")
     }
 
     /** A search's call has just been ANSWERED by the box — so the phone's own network is alive at this moment — and the

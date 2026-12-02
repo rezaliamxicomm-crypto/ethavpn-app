@@ -101,6 +101,7 @@ class AutoCalmTest {
         assertEquals(30_000L, AutoCalm.QUIET_APPLY_MS)
         assertEquals(300_000L, AutoCalm.QUIET_AWAKE_MS)
         assertEquals(30_000L, AutoCalm.PENDING_IN_SEARCH_MS)
-        assertEquals(10_000L, AutoCalm.SEARCH_SHOWN_AFTER_MS)
+        assertEquals(5_000L, AutoCalm.SEARCH_SHOWN_AFTER_MS)
+        assertEquals(3_000L, AutoCalm.SECOND_LOOK_MS)
     }
 }

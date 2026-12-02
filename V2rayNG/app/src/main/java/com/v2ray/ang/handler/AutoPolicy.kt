@@ -8,7 +8,7 @@ import com.v2ray.ang.AppConfig
  * never in bursts, and holds the balancer to the best, so a change of line moves new connections only and cuts nothing
  * that is open. The numbers here are the policy's defaults; the service's header X-Etha-Auto ("round=180,failed=900,
  * idle=600,margin=15,floor=25,stall=4,timeout=5,conc=8,fresh=600,search=60,sfetch=300,pace=1,cur=30,jitter=10,dwell=90,
- * persist=2,cap=7200,warm=20,fover=1500,pull=128,pullcap=6,pullwin=15,alarm=1,stallrate=16") replaces any of them on the next fetch, so they change without a release.
+ * persist=2,cap=7200,warm=20,fover=1500,pull=128,pullcap=6,pullwin=15,alarm=0,stallrate=16") replaces any of them on the next fetch, so they change without a release.
  */
 data class AutoPolicy(
     /** every line measured once in this long, one probe at a time (the trickle), while the radio is warm or the app on screen */
@@ -56,10 +56,12 @@ data class AutoPolicy(
     val pullCapPerHour: Int = 6,
     /** a pull that has not finished within this long counts as not carrying */
     val pullWinSec: Int = 15,
-    /** the stall alarm: 1 on, 0 never fires — the key `alarm` (4.0.0). 3.1.1 and 3.1.2 read `stallon`, which the box has
-     *  held at 0 since 2026-12-02: their alarm set off a chain that cost customers their line (AutoCalm). This version ends
-     *  that chain and does not read their key, so the box can keep theirs off and move this one by itself. */
-    val alarmOn: Int = 1,
+    /** the stall alarm: 0 never fires (the default), 1 on — the key `alarm` (4.0.0). 3.1.1 and 3.1.2 read `stallon`, which
+     *  the box has held at 0 since 2026-12-02: their alarm set off a chain that cost customers their line (AutoCalm). This
+     *  version ends that chain and does not read their key — and ships with its own alarm OFF: in two days of the field the
+     *  alarm fired some 140 times per 100 hours of use and a line that really carried nothing was behind it about once in
+     *  300 hours, with the alarm or without. The box turns it on (`alarm=1`) when it is to be tried, for this version alone. */
+    val alarmOn: Int = 0,
     /** the slowest uplink the stall detector reckons with, kB a second (3.1.1): what the phone still holds gets this long to
      *  leave before its silence counts — 16 is 128 kbit/s. Lower: fewer alarms on slow uplinks, a dead line that was handed
      *  much is found later; higher: the other way. Nobody has measured the fleet's uplinks: the box can move it. */
