@@ -593,6 +593,20 @@ object CoreServiceManager {
                     auto?.onExpired(intent?.getStringExtra("content").orEmpty())   // the box said the subscription ended: nothing to look for (2.1.2)
                 }
 
+                AppConfig.MSG_ETHA_LINES_PENDING -> {
+                    // 4.0.0: a fetch brought other lines. With Auto running they wait for a quiet moment; without it (one line, a
+                    // profile of its own) nothing can judge the moment, and the core restarts as it always did
+                    val engine = auto
+                    if (engine != null) {
+                        engine.onLinesPending()
+                    } else {
+                        LogUtil.i(AppConfig.TAG, "StartCore-Manager: Restart service (other lines, no Auto)")
+                        serviceControl.stopService()
+                        Thread.sleep(500L)
+                        startVService(serviceControl.getService())
+                    }
+                }
+
                 AppConfig.MSG_ETHA_MEASURE_EXITS -> {
                     auto?.measureExits(intent?.getStringExtra("content").orEmpty())   // the Servers sheet: the countries measured through the line in use (3.0.0)
                 }

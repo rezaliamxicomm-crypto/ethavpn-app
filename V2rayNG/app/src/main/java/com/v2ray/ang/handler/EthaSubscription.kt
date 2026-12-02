@@ -262,6 +262,7 @@ object EthaSubscription {
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_PINNED, false)
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LAST_TEST, 0L)
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, true)
+        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, true)   // another account's lines: at once, not at a quiet moment (AutoCalm)
         return true
     }
 
@@ -285,6 +286,7 @@ object EthaSubscription {
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINE_REPORT, "")
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_FP, "")
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, false)
+        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, false)
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_DELETED_LINK, link)
     }
 

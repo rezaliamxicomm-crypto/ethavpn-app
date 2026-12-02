@@ -1,0 +1,62 @@
+package com.v2ray.ang.handler
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 4.0.0: the rules that keep a phone on its line (AutoCalm). The iOS app's AutoCalmTests hold the same cases. */
+class AutoCalmTest {
+
+    @Test
+    fun aLineLeftIsReportedFailedOnlyWhenItFailedItsFullWindow() {
+        assertEquals("failover", AutoCalm.moveTrigger(oldLineFailed = true))
+        assertEquals("stall", AutoCalm.moveTrigger(oldLineFailed = false))
+        // both are words the box's parser knows (linereports.TRIGGERS); it counts a failure under a phone only for "failover"
+        assertTrue(AutoCalm.moveTrigger(false) in setOf("manual", "connect", "auto", "stall", "refresh", "network", "failover", "first", "search"))
+    }
+
+    @Test
+    fun otherLinesWaitWhileBytesMove() {
+        // a line answers, the customer is using the phone: the lines wait
+        assertFalse(AutoCalm.applyNow(searchingForMs = null, sinceTrafficMs = 0L, confirmedNone = false))
+        assertFalse(AutoCalm.applyNow(null, 5_000L, false))
+        assertFalse(AutoCalm.applyNow(null, AutoCalm.QUIET_APPLY_MS - 1, false))
+        // nothing has moved for the quiet window: now
+        assertTrue(AutoCalm.applyNow(null, AutoCalm.QUIET_APPLY_MS, false))
+        assertTrue(AutoCalm.applyNow(null, 3_600_000L, false))
+    }
+
+    @Test
+    fun aSearchTakesTheLinesOnlyWhenTheLinkAnsweredOrItHasLasted() {
+        // a search that has just begun: a lift is over in seconds, and what is open would survive it
+        assertFalse(AutoCalm.applyNow(searchingForMs = 0L, sinceTrafficMs = 0L, confirmedNone = false))
+        assertFalse(AutoCalm.applyNow(9_000L, 0L, false))
+        // apps that ask a dead line in vain are traffic: the quiet window is not what a search waits for
+        assertFalse(AutoCalm.applyNow(9_000L, 3_600_000L, false))
+        assertFalse(AutoCalm.applyNow(AutoCalm.PENDING_IN_SEARCH_MS - 1, 3_600_000L, false))
+        // the link has answered and no line of the set held did: it is the lines
+        assertTrue(AutoCalm.applyNow(2_000L, 0L, confirmedNone = true))
+        // …or the search has gone on
+        assertTrue(AutoCalm.applyNow(AutoCalm.PENDING_IN_SEARCH_MS, 0L, false))
+        // a confirmation is its own word, searching or not (the caller asks it only while searching)
+        assertTrue(AutoCalm.applyNow(null, 0L, confirmedNone = true))
+    }
+
+    @Test
+    fun aSearchIsSaidOnTheScreenOnceItLastsOrIsConfirmed() {
+        assertFalse(AutoCalm.shown(searchingForMs = 0L, confirmed = false))
+        assertFalse(AutoCalm.shown(AutoCalm.SEARCH_SHOWN_AFTER_MS - 1, false))
+        assertTrue(AutoCalm.shown(AutoCalm.SEARCH_SHOWN_AFTER_MS, false))
+        assertTrue(AutoCalm.shown(0L, confirmed = true))
+        // a search that goes on across a restart of the core counts from its own beginning
+        assertTrue(AutoCalm.shown(120_000L, false))
+    }
+
+    @Test
+    fun theWindowsAreWhatTheNotesSay() {
+        assertEquals(30_000L, AutoCalm.QUIET_APPLY_MS)
+        assertEquals(30_000L, AutoCalm.PENDING_IN_SEARCH_MS)
+        assertEquals(10_000L, AutoCalm.SEARCH_SHOWN_AFTER_MS)
+    }
+}

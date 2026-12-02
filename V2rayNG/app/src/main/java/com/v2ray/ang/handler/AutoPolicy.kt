@@ -8,7 +8,7 @@ import com.v2ray.ang.AppConfig
  * never in bursts, and holds the balancer to the best, so a change of line moves new connections only and cuts nothing
  * that is open. The numbers here are the policy's defaults; the service's header X-Etha-Auto ("round=180,failed=900,
  * idle=600,margin=15,floor=25,stall=4,timeout=5,conc=8,fresh=600,search=60,sfetch=300,pace=1,cur=30,jitter=10,dwell=90,
- * persist=2,cap=7200,warm=20,fover=1500,pull=128,pullcap=6,pullwin=15,stallon=1,stallrate=16") replaces any of them on the next fetch, so they change without a release.
+ * persist=2,cap=7200,warm=20,fover=1500,pull=128,pullcap=6,pullwin=15,alarm=1,stallrate=16") replaces any of them on the next fetch, so they change without a release.
  */
 data class AutoPolicy(
     /** every line measured once in this long, one probe at a time (the trickle), while the radio is warm or the app on screen */
@@ -56,9 +56,10 @@ data class AutoPolicy(
     val pullCapPerHour: Int = 6,
     /** a pull that has not finished within this long counts as not carrying */
     val pullWinSec: Int = 15,
-    /** the stall detector (3.1.1): 1 on, 0 never fires. A key older versions do not know: the box can quiet this version's
-     *  detector — the first to read the tunnel's own payload — without a release and without touching theirs. */
-    val stallOn: Int = 1,
+    /** the stall alarm: 1 on, 0 never fires — the key `alarm` (4.0.0). 3.1.1 and 3.1.2 read `stallon`, which the box has
+     *  held at 0 since 2026-12-02: their alarm set off a chain that cost customers their line (AutoCalm). This version ends
+     *  that chain and does not read their key, so the box can keep theirs off and move this one by itself. */
+    val alarmOn: Int = 1,
     /** the slowest uplink the stall detector reckons with, kB a second (3.1.1): what the phone still holds gets this long to
      *  leave before its silence counts — 16 is 128 kbit/s. Lower: fewer alarms on slow uplinks, a dead line that was handed
      *  much is found later; higher: the other way. Nobody has measured the fleet's uplinks: the box can move it. */
@@ -135,7 +136,7 @@ data class AutoPolicy(
      * spell is none (its bytes have not waited); retries slower than that uplink do not hide a dead line (what waits only grows;
      * unanswered bytes handed over faster than it, or megabytes sent again and again, put the verdict off — the probes find it). What it
      * cannot tell: a far end that takes longer than that to answer while nothing else comes back; an upload on an uplink
-     * slower than the one reckoned with; a download cut while nothing is sent. Never with the box's `stallon` 0.
+     * slower than the one reckoned with; a download cut while nothing is sent. Never with the box's `alarm` 0.
      *
      * Until 3.1.0 the rule compared two samples stallSec apart — "bytes up and none down between them", whenever in that
      * window the bytes had left — and read counters that are no word of a line. The core's inbound counters (Android): the
@@ -145,7 +146,7 @@ data class AutoPolicy(
      * whole 44 times of 44 on Android and 99.3 % of 21,930 times on the iPhone (seven days to 2026-11-30).
      */
     fun stalled(samples: List<StallSample>, nowMs: Long): Boolean {
-        if (stallOn <= 0 || samples.size < 2) return false
+        if (alarmOn <= 0 || samples.size < 2) return false
         val last = samples.lastIndex
         val newest = samples[last]
         if (newest.waiting < STALL_MIN_UP_BYTES) return false
@@ -208,7 +209,7 @@ data class AutoPolicy(
                     "pull" -> p = p.copy(pullKb = v.coerceIn(0, 256))
                     "pullcap" -> p = p.copy(pullCapPerHour = v.coerceIn(0, 60))
                     "pullwin" -> p = p.copy(pullWinSec = v.coerceIn(5, 60))
-                    "stallon" -> p = p.copy(stallOn = v.coerceIn(0, 1))
+                    "alarm" -> p = p.copy(alarmOn = v.coerceIn(0, 1))       // 4.0.0; `stallon` is 3.1.x's and is not read
                     "stallrate" -> p = p.copy(stallRateKb = v.coerceIn(4, 1024))
                 }
             }

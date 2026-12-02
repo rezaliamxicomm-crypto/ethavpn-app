@@ -8,6 +8,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.handler.AutoCalm
 import com.v2ray.ang.handler.AutoDecision
 import com.v2ray.ang.handler.AutoPolicy
 import com.v2ray.ang.handler.AutoSchedule
@@ -103,6 +104,23 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   - the box's word that the subscription ended (a signed 403 on a fetch, onExpired): nothing is probed or fetched until
  *     a fetch answers again (Home refreshes; a renewal is the same link), the state says "expired".
  *
+ *   - 4.0.0 — what keeps a phone on its line (AutoCalm has the field's figures behind it). Where the lines above say
+ *     otherwise, this holds:
+ *       · leave fast, judge slow: a failover still moves new connections within failoverMs, but the line left is no longer
+ *         held as failed on that window's word. When the line taken has answered and carried (the phone's own network works),
+ *         the line left is asked once more, alone, with the full window (judgeLocked): silent then, it failed — held, reported
+ *         as "failover", one quiet fetch; answering, it was a moment — nothing held, reported as "stall", no fetch. A line whose
+ *         own bytes stopped in a pull needs no second question;
+ *       · nothing answers is not yet "the lines failed": a search begins as before, but the line in use goes into its first
+ *         report as a note, held as failed only when its bytes stopped (silentLocked); the screen is told of a search once it
+ *         has lasted SEARCH_SHOWN_AFTER_MS or the link has answered and no line has (stateNow);
+ *       · other lines wait for a quiet moment: a fetch that brings another set — the engine's own, Home's, the background
+ *         job's — no longer restarts the core while bytes move (linesPending, AutoCalm.applyNow): after QUIET_APPLY_MS without
+ *         a byte, or in a search once the link has answered and no line of the set held does (confirmLocked), or once the
+ *         search has lasted PENDING_IN_SEARCH_MS. Another country or another account restarts at once, as before
+ *         (PREF_ETHA_RESTART_NOW);
+ *       · the stall alarm has a key of its own, `alarm` (AutoPolicy.alarmOn): the box holds `stallon` at 0 for 3.1.1 and 3.1.2.
+ *
  * Nobody picks a line by hand any more (2.0.0): the customer sees no line name, only the latency. Every decision runs
  * under one mutex (the tick, a manual test, a network change); the connectivity thread only posts into the engine's scope.
  */
@@ -176,6 +194,8 @@ class EthaAuto(
     private val pullFailedAt = HashMap<String, Long>()           // lines whose pull failed, and when: for PULL_FAILED_FOR_MS such a line is not taken and its HEAD answer is no answer; under the mutex
     @Volatile private var confirmDue = false                     // a search's call was answered: the lines are measured once more before the box is told more
     @Volatile private var restartingForLines = false             // the engine's own fetch brought other lines and the core restarts on them: the search goes on in the next engine
+    @Volatile private var linesPending = false                   // 4.0.0: a fetch brought other lines and the core still runs on the ones it started with — they wait for a quiet moment (AutoCalm.applyNow)
+    @Volatile private var searchSaid = false                     // 4.0.0: the screen has been told of this search (AutoCalm.shown)
     @Volatile private var markedAt = -1_000_000L                 // when the search's mark was last written
     private var probesThisPass = 0
     private var searchSteps = 0
@@ -321,6 +341,18 @@ class EthaAuto(
         }
     }
 
+    /** 4.0.0: a fetch that was not the engine's own — Home's, the background job's — brought other lines than the core runs on.
+     *  Until 3.1.1 the core restarted on them at once, in the middle of whatever the customer was doing. They wait: the set held
+     *  goes on working, and the tick takes the new one at a quiet moment (AutoCalm.applyNow). */
+    fun onLinesPending() {
+        if (stopped || linesPending) return
+        linesPending = true
+        // in a search: the fetch that brought them was answered a moment ago, so the phone's own network is alive — the lines held are
+        // asked once more, and when none answers the new ones are taken at once (confirmLocked)
+        if (searching) confirmDue = true
+        LogUtil.i(AppConfig.TAG, "Auto: the box sent other lines; the core takes them at a quiet moment")
+    }
+
     private fun networkChangedLocked(signature: String) {
         if (signature != network) {
             saveHealth()
@@ -369,16 +401,22 @@ class EthaAuto(
                 val told = synchronized(searchFetches) { searchFetches.confirmed }
                 val inUse = now - lastBackAt < policy.warmMs || now - watchedAt < WATCHED_FOR_MS
                 val held = !inUse && (schedule.searchingSince?.let { now - it > AutoSchedule.SEARCH_GATE_AFTER_MS } ?: false)
-                if (!told || held) { confirmLocked(); return }
+                if (!told || held || linesPending) { confirmLocked(); return }   // 4.0.0: …and with other lines waiting, the answer decides whether they are taken now
             }
         }
+        // 4.0.0: other lines wait until nothing would be cut by taking them — no byte for a while, or a search that has gone on
+        if (linesPending && AutoCalm.applyNow(if (searching) searchingForMs(now) else null, now - lastTrafficAt, confirmedNone = false)) {
+            applyLinesLocked(if (searching) "no line has answered for ${searchingForMs(now) / 1000} s" else "nothing has moved for ${(now - lastTrafficAt) / 1000} s")
+            return
+        }
+        if (searching && !searchSaid && stateNow() != "ok") announceState()   // 4.0.0: the search has lasted: the screen is told now
         // the stall detector: on the tunnel's TCP payload counters alone (no samples without them), judged at the newest sample's
         // own time — a tick that waited for a measurement must not judge a shorter window
         if (!searching && now >= stallQuietUntil && synchronized(samples) { samples.toList().let { it.isNotEmpty() && policy.stalled(it, it.last().atMs) } }) {
-            // …and once more by the policy the last fetch brought, so that the box's word reaches a tunnel that stays up: `stallon` 0
+            // …and once more by the policy the last fetch brought, so that the box's word reaches a tunnel that stays up: `alarm` 0
             // rests the detector a minute (the stored policy is not read every second), a longer `stall` is simply waited out
             val live = AutoPolicy.current()
-            if (live.stallOn <= 0) {
+            if (live.alarmOn <= 0) {
                 stallQuietUntil = now + STALL_FALSE_ALARM_REST_MS
             } else if (synchronized(samples) { samples.toList().let { it.isNotEmpty() && live.stalled(it, it.last().atMs) } }) {
                 forgiveStall()                    // what waited has been taken note of: whatever is found now, it is not judged again
@@ -566,9 +604,11 @@ class EthaAuto(
 
     /** The failover (3.1.0): the line in use and up to three backups in other ranges probed together within failoverMs. The
      *  line in use answering: nothing moves, the alarm rests a minute. It failing and a backup answering: new connections move
-     *  at once to the fastest that answered, and only then is the old line held as failed; the line taken is pulled, and left
-     *  for the next that answered when it carries nothing. No backup answering: every line at once (sweepLocked). The short
-     *  window itself condemns nobody — answers are kept, failures not. [currentFailed]: the line in use is already known to
+     *  at once to the fastest that answered; the line taken is pulled, and left for the next that answered when it carries
+     *  nothing; and only then is the line left judged — asked once more with the full window, and held as failed when it is
+     *  silent again (4.0.0, judgeLocked: until 3.1.1 it was held as failed at the move, on the short window's word, and five
+     *  in six of the lines left so answered again within the hour). No backup answering: every line at once (sweepLocked). The
+     *  short window itself condemns nobody — answers are kept, failures not. [currentFailed]: the line in use is already known to
      *  have failed (a probe, or a pull): not probed again here. [pullFailedToo]: it was a pull that failed — the line answers
      *  and carries nothing, so an answer of it later in this incident counts for nothing. */
     private fun failoverLocked(reason: String, currentFailed: Boolean = false, pullFailedToo: Boolean = false) {
@@ -576,7 +616,7 @@ class EthaAuto(
         if (pullFailedToo) pullFailedAt[cur.guid] = mono()
         val backups = backupsFor(cur)
         val which = if (currentFailed) backups else listOf(cur) + backups
-        if (which.isEmpty()) { condemn(cur.guid); updateSearchingLocked(force = true); return }
+        if (which.isEmpty()) { silentLocked(cur); updateSearchingLocked(force = true); return }
         val out = measureOnce(which, which.size, if (schedule.fallback) AppConfig.ETHA_PROBE_FALLBACK_URL else AppConfig.ETHA_PROBE_URL, policy.failoverMs.toLong())
         if (out.isEmpty()) return
         record(out, which, condemn = false)                 // a 1.5-s window: answers count, failures do not
@@ -620,11 +660,13 @@ class EthaAuto(
     /** New connections move to the first of [answered] (lines that answered a moment ago, best first) that carries; a line whose
      *  pull failed in this incident is passed over. True when a line was taken: the box is told (the report, one quiet fetch).
      *
-     *  [curAlive] false — the line in use has just failed: the move comes first (new connections are better off on a line that
-     *  answers than on one that does not, for the second or three the pull takes), the old line is held as failed at the first
-     *  move, and the line taken is then pulled (2.1.2: a line that answers a HEAD may carry nothing); one that carries nothing
-     *  is held as failed and the next takes over. When none carries, new connections go back to the line they came from, so
-     *  that `current` is the line the caller knows.
+     *  [curAlive] false — the line in use has just missed its window: the move comes first (new connections are better off on a
+     *  line that answers than on one that does not, for the second or three the pull takes), and the line taken is then pulled
+     *  (2.1.2: a line that answers a HEAD may carry nothing); one that carries nothing is held as failed and the next takes
+     *  over. When none carries, new connections go back to the line they came from, so that `current` is the line the caller
+     *  knows. 4.0.0 — the line left is judged only now, when a line has answered and carried and the phone's own network is
+     *  therefore known to work: silent through the full window, it failed (held, "failover", the quiet fetch); answering, it
+     *  was a moment (nothing held, "stall", no fetch). Its own bytes having stopped in a pull is proof enough without it.
      *  [curAlive] true — the line in use still answers: the proof first, then the move (as before 3.1.0); nothing is held
      *  against the line in use, and nothing moves unless a line is proved to carry. */
     private fun moveToFirstThatCarries(cur: Line, answered: List<Line>, why: String, curAlive: Boolean): Boolean {
@@ -637,22 +679,54 @@ class EthaAuto(
                 if (!switchTo(alt.guid, why)) continue
             } else {
                 if (!switchTo(alt.guid, why)) continue
-                if (!moved) { condemn(cur.guid); moved = true }
+                moved = true
                 if (pullLocked(alt, "w")?.carries == false) {       // it answers but carries nothing: not it, the next one
                     LogUtil.w(AppConfig.TAG, "Auto: ${nameOf(alt.guid)} answers but carries nothing: the next line that answered")
                     condemn(alt.guid); pullFailedAt[alt.guid] = mono()
                     continue
                 }
             }
+            // 4.0.0 — leave fast, judge slow: a line has answered and carried, so the phone's own network works at this moment;
+            // the line left is held as failed only when its own bytes stopped, or when it is silent through a full window now
+            val failed = !curAlive && (pullFailedNow(cur.guid) || !judgeLocked(cur))
+            if (failed) condemn(cur.guid)
             decision.moved(mono())
-            report("failover", true)
+            report(AutoCalm.moveTrigger(failed), true)
             saveHealth()
             if (searching) updateSearchingLocked()               // a failover started inside a search took a line that answers: the search is over
-            failoverFetch()
+            if (failed) failoverFetch()                          // the box hears of a line that failed; a line that only had a moment is no news
             return true
         }
         if (moved) switchTo(cur.guid, "nothing that answered carries: back on the line it came from")
         return false
+    }
+
+    /** 4.0.0 — leave fast, judge slow. New connections have just left [line] on a short window's word, and the line taken has
+     *  answered and carried: the phone's own network works at this moment. [line] is asked once more, alone, with the full
+     *  window. True: it answers — a moment, not a failure; its answer is kept, and a failure its last probe left on it is gone.
+     *  False: silent through the full window while another line carries — it failed. No measurement at all (the core
+     *  restarting) holds nothing against it. */
+    private fun judgeLocked(line: Line): Boolean {
+        val out = measureOnce(listOf(line), 1, if (schedule.fallback) AppConfig.ETHA_PROBE_FALLBACK_URL else AppConfig.ETHA_PROBE_URL, policy.probeTimeoutMs)
+        if (out.isEmpty()) return true
+        val alive = answers(out, line.guid)
+        if (alive) record(out, listOf(line), condemn = false)
+        LogUtil.i(AppConfig.TAG, "Auto: ${nameOf(line.guid)}, just left, " +
+            if (alive) "answers its full window (${out[line.guid]} ms): a moment, nothing is held against it"
+            else "is silent through ${policy.probeTimeoutMs} ms while another line carries: it failed")
+        return alive
+    }
+
+    /** 4.0.0 — nothing answers is not yet "the lines failed". The search that begins now says in its first report that the
+     *  line in use is silent, as it always did (the box must hear that the phone searches) — but the phone's own memory holds
+     *  a failure against it only when its own bytes stopped in a pull: no answer from any line is the phone's network far more
+     *  often than its lines, and which it was is found out when the link answers (confirmLocked). A failure already held —
+     *  its full-window probe failed — stays held. */
+    private fun silentLocked(cur: Line) {
+        if (pullFailedNow(cur.guid)) { condemn(cur.guid); return }
+        if (results[cur.guid] != -1L) noted.add(cur.guid)        // a note for the report, not a failure — one already held stays held
+        results[cur.guid] = -1L
+        synchronized(probedSinceReport) { probedSinceReport.add(cur.guid) }
     }
 
     /** The lines of one measurement of "every line": the line in use and the ones just tried first, MAX_AT_ONCE at most (a
@@ -667,9 +741,9 @@ class EthaAuto(
      *    - the line in use answers in this longer window: after a stall it is pulled like in the failover — it stays when it
      *      carries; otherwise it is left only for a FASTER line that is proved to carry first;
      *    - it does not answer: the fastest line that does takes new connections, pulled after the move;
-     *    - nothing answers on either target: the line in use is held as failed and Searching begins. No failure of this
-     *      measurement is held against a line or reported: nothing here says whether the lines or the phone's own network
-     *      failed (confirmLocked finds that out). */
+     *    - nothing answers on either target: Searching begins, the line in use named in its first report (silentLocked: held
+     *      as failed only when its own bytes stopped — 4.0.0). No failure of this measurement is held against a line or
+     *      reported: nothing here says whether the lines or the phone's own network failed (confirmLocked finds that out). */
     private fun sweepLocked(cur: Line, tried: List<Line>, reason: String) {
         val timeout = minOf(policy.probeTimeoutMs, SWEEP_TIMEOUT_MS)
         val onFallback = schedule.fallback
@@ -692,7 +766,7 @@ class EthaAuto(
             }
             val alive = control.filter { answers(fb, it.guid) }.sortedBy { fb[it.guid] ?: Long.MAX_VALUE }
             if (moveToFirstThatCarries(cur, alive, why, curAlive = false)) return
-            condemn(cur.guid)
+            silentLocked(cur)
             updateSearchingLocked(force = true, swept = true)
             return
         }
@@ -719,7 +793,7 @@ class EthaAuto(
             return
         }
         if (moveToFirstThatCarries(cur, alive, why, curAlive = false)) return
-        condemn(cur.guid)
+        silentLocked(cur)
         updateSearchingLocked(force = true, swept = true)
     }
 
@@ -763,8 +837,14 @@ class EthaAuto(
             updateSearchingLocked()                              // the search is over: forgiven, reported
             return
         }
+        if (linesPending && AutoCalm.applyNow(searchingForMs(mono()), mono() - lastTrafficAt, confirmedNone = true)) {
+            // 4.0.0: the link answers, no line of the set held does, and the box has already sent others: they are taken now
+            applyLinesLocked("the link answers and none of the ${all.size} lines held does")
+            return
+        }
         if (told) return                                         // the box has been told in this search: this was a look for lines that came back
         synchronized(searchFetches) { searchFetches.noteConfirmed() }   // spent by a report that is made — not by a confirmation that found a line (which may yet carry nothing)
+        if (!searchSaid) announceState()                         // 4.0.0: it is the lines, not the phone's network: the screen is told now
         record(out, all, condemn = false, note = true)           // nothing held against a line; every one of them goes into this report
         report("search", false)
         LogUtil.w(AppConfig.TAG, "Auto: the link answers and none of ${all.size} lines does: the box is told that every line failed")
@@ -1174,6 +1254,7 @@ class EthaAuto(
         if (stopped) return
         val latest = results[current] ?: 0L
         if (latest <= 0 && !firstReading) return   // before the first answer after Connect the chip stays "Connecting…", whatever a probe did (2.1.1)
+        if (latest <= 0 && searching && !searchSaid) return   // 4.0.0: a search not yet said on the screen (stateNow) keeps the chip's last number too
         val ms = AutoDecision.steady(synchronized(recentCurrent) { recentCurrent.toList() }, latest, mono(), STEADY_WINDOW_MS)   // the best recent reading (2.1.3)
         MessageUtil.sendMsg2UI(service, AppConfig.MSG_ETHA_LATENCY, ms.toString())
     }
@@ -1181,8 +1262,32 @@ class EthaAuto(
     /** The state and the latency said again (a Home opened or recreated mid-session learns them). */
     private fun announceState() {
         if (stopped) return
-        MessageUtil.sendMsg2UI(service, AppConfig.MSG_ETHA_STATE, if (expired) "expired" else if (!searching) "ok" else if (outage) "outage" else "searching")
+        MessageUtil.sendMsg2UI(service, AppConfig.MSG_ETHA_STATE, stateNow())
         if (results.containsKey(current)) tellLatency()
+    }
+
+    /** The state as the screen is told it. 4.0.0: a search is said once it has lasted AutoCalm.SEARCH_SHOWN_AFTER_MS, or once the
+     *  link has answered in it and no line did — most searches are the phone's own network for a few seconds, and saying each of
+     *  them made the app look as if it kept connecting and disconnecting. Once said, a search stays said until it ends. */
+    private fun stateNow(): String {
+        if (expired) return "expired"
+        if (!searching) return "ok"
+        if (!searchSaid && !AutoCalm.shown(searchingForMs(mono()), synchronized(searchFetches) { searchFetches.confirmed })) return "ok"
+        searchSaid = true
+        return if (outage) "outage" else "searching"
+    }
+
+    /** How long this search has gone on — from its own beginning, across a restart of the core on other lines (AutoSchedule). */
+    private fun searchingForMs(now: Long): Long = schedule.searchingSince?.let { maxOf(0L, now - it) } ?: 0L
+
+    /** 4.0.0: the core restarts on the lines that waited (onLinesChanged). In a search the engine that starts on them goes on with
+     *  it and measures the new lines first (the mark, restartingForLines) — as when a search's own call brought them, until 3.1.1. */
+    private fun applyLinesLocked(why: String) {
+        linesPending = false
+        if (searching) { markedAt = -1_000_000L; markSearching(true) }   // fresh at the moment it matters: the engine that starts next reads it
+        LogUtil.i(AppConfig.TAG, "Auto: the core restarts on the lines the box sent ($why)")
+        restartingForLines = true
+        onLinesChanged()
     }
 
     /** What was measured since the last report — the lines probed, not the ones waiting their retry with an old result —
@@ -1249,9 +1354,9 @@ class EthaAuto(
         }
         if (dead == searching) return
         searching = dead
+        searchSaid = false                                        // 4.0.0: a search is said on the screen once it has lasted or is confirmed (stateNow)
         outage = dead && (hint?.outage ?: false)
         LogUtil.i(AppConfig.TAG, if (dead) "Auto: no line answers — searching${if (outage) " (the box says this network blocks every line right now)" else ""}" else "Auto: a line answers again")
-        announceState()
         val now = mono()
         if (dead) {
             searchSteps = 0
@@ -1284,6 +1389,7 @@ class EthaAuto(
             report("search", movedWhileSearching)
             movedWhileSearching = false
         }
+        announceState()                                          // after the search's clock is set: a search that goes on across a restart is said at once
         saveHealth()
     }
 
@@ -1305,10 +1411,22 @@ class EthaAuto(
                 answered = AngConfigManager.oursAnsweredAt != before || (!ours && result.successCount > 0)
                 if (MmkvManager.decodeSettingsBool(AppConfig.PREF_ETHA_LINES_CHANGED, false)) {
                     MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, false)
-                    if (searching) { markedAt = -1_000_000L; markSearching(true) }   // fresh at the moment it matters: the engine that starts next reads it
-                    LogUtil.i(AppConfig.TAG, "Auto: the fetch brought other lines; the core restarts on them")
-                    restartingForLines = true
-                    onLinesChanged()
+                    if (MmkvManager.decodeSettingsBool(AppConfig.PREF_ETHA_RESTART_NOW, false)) {
+                        // another country, or another account: what is open must not stay where it was opened — at once, as before
+                        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, false)
+                        if (searching) { markedAt = -1_000_000L; markSearching(true) }   // fresh at the moment it matters: the engine that starts next reads it
+                        LogUtil.i(AppConfig.TAG, "Auto: the fetch brought another country or account; the core restarts on it")
+                        restartingForLines = true
+                        onLinesChanged()
+                    } else {
+                        // 4.0.0: other lines of the same account wait (linesPending). Until 3.1.1 the core restarted on them here, at
+                        // once — after a failover, in the middle of whatever the customer was doing. In a search the link has just
+                        // answered, so the phone's own network is alive: the lines held are asked once more, and only when none
+                        // answers are the new ones taken now (confirmLocked)
+                        linesPending = true
+                        confirm = searching
+                        LogUtil.i(AppConfig.TAG, "Auto: the fetch brought other lines; " + if (searching) "the lines held are asked once more first" else "the core takes them at a quiet moment")
+                    }
                 } else {
                     confirm = search && answered && ours
                 }

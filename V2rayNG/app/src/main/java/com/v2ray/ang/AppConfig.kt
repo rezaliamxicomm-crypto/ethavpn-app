@@ -231,6 +231,7 @@ object AppConfig {
     const val PREF_ETHA_FETCH_WAY = "pref_etha_fetch_way:"      // + a network signature: which fetch way answered there last (EthaLinkFetch)
     const val PREF_ETHA_LINES_FP = "pref_etha_lines_fp"         // the fingerprint of the line set the last fetch stored (EthaReport.fingerprint)
     const val PREF_ETHA_LINES_CHANGED = "pref_etha_lines_changed"   // true after a fetch changed the line set or the phone's country (3.0.1): the running core must be restarted
+    const val PREF_ETHA_RESTART_NOW = "pref_etha_restart_now"       // 4.0.0, beside it: the change is another country or another account — at once; without it other lines wait for a quiet moment (AutoCalm)
     const val PREF_ETHA_EXITS = "pref_etha_exits"               // the last X-Etha-Exits (Exits)
     const val PREF_ETHA_EXIT = "pref_etha_exit"                 // the box's word of this phone's choice
     const val PREF_ETHA_EXIT_WANT = "pref_etha_exit_want"       // a choice the box has not confirmed yet ("auto" for none)
@@ -304,6 +305,7 @@ object AppConfig {
     const val MSG_ETHA_MEASURE_EXITS = 90   // UI → service: measure these countries through the line in use (content: "code=probe,…"; Exits, 3.0.0)
     const val MSG_ETHA_EXITS_MEASURED = 91  // service → UI: "code=ms,…" (-1 failed)
     const val MSG_ETHA_DEVICES = 93         // fetch → UI: the box refused the link for the device limit (content: "limit,active")
+    const val MSG_ETHA_LINES_PENDING = 94   // app → service (4.0.0): a fetch brought other lines; the engine takes them at a quiet moment (EthaAuto.onLinesPending)
     const val MSG_ETHA_EXPIRED = 89         // app → service: the box said the subscription ended, a signed 403 (content: its guid); the engine stops looking (2.1.2)
 
     /** Notification channel IDs and names. */

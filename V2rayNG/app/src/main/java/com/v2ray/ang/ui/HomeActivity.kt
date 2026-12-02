@@ -802,7 +802,14 @@ class HomeActivity : HelperBaseActivity() {
         SubscriptionUpdater.sync(forceReschedule = true)   // the background refresh, timed from this fetch
         if (MmkvManager.decodeSettingsBool(AppConfig.PREF_ETHA_LINES_CHANGED, false)) {
             MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, false)
-            if (mainViewModel.isRunning.value == true) restartCore()   // the core holds the set it started with
+            val now = MmkvManager.decodeSettingsBool(AppConfig.PREF_ETHA_RESTART_NOW, false)
+            MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, false)
+            if (mainViewModel.isRunning.value == true) {
+                // the core holds the set it started with. Another country or another account: at once — what is open must not stay
+                // where it was opened. Other lines of the same account (4.0.0): the engine takes them at a quiet moment — until
+                // 3.1.1 this restart cut whatever the customer was doing at the moment the app was opened
+                if (now) restartCore() else MessageUtil.sendMsg2Service(this, AppConfig.MSG_ETHA_LINES_PENDING, "")
+            }
         }
     }
 

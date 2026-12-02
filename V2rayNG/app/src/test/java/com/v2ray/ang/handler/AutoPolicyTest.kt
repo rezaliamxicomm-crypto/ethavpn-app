@@ -140,12 +140,17 @@ class AutoPolicyTest {
     @Test
     fun theBoxCanQuietTheDetectorOfThisVersion() {
         val rows = listOf(quiet) + times(5, waiting)
-        assertEquals(1, AutoPolicy.DEFAULT.stallOn)
+        assertEquals(1, AutoPolicy.DEFAULT.alarmOn)
         assertTrue(stalled(rows, AutoPolicy.DEFAULT))
-        assertFalse(stalled(rows, AutoPolicy.parse("stallon=0")))
-        assertTrue(stalled(rows, AutoPolicy.parse("stallon=1")))
-        assertEquals(1, AutoPolicy.parse("stallon=9").stallOn); assertEquals(0, AutoPolicy.parse("stallon=-4").stallOn)
-        assertEquals(1, AutoPolicy.parse("stallon=x").stallOn)
+        assertFalse(stalled(rows, AutoPolicy.parse("alarm=0")))
+        assertTrue(stalled(rows, AutoPolicy.parse("alarm=1")))
+        assertEquals(1, AutoPolicy.parse("alarm=9").alarmOn); assertEquals(0, AutoPolicy.parse("alarm=-4").alarmOn)
+        assertEquals(1, AutoPolicy.parse("alarm=x").alarmOn)
+        // 4.0.0: `stallon` is the key of 3.1.1 and 3.1.2, which the box holds at 0 (their alarm cost customers their line): this
+        // version does not read it — the row the box sends today leaves this version's alarm on, and `alarm` alone moves it
+        assertTrue(stalled(rows, AutoPolicy.parse("stallon=0")))
+        assertTrue(stalled(rows, AutoPolicy.parse("search=15,sfetch=60,stall=3,timeout=4,stallon=0")))
+        assertFalse(stalled(rows, AutoPolicy.parse("stallon=1,alarm=0")))
         assertFalse(stalled(rows, AutoPolicy.parse("stall=10")))         // the window follows the header's `stall`, as before
         assertTrue(stalled(listOf(quiet) + times(4, waiting), AutoPolicy.parse("stall=3")))
         assertFalse(stalled(listOf(quiet) + times(3, waiting), AutoPolicy.parse("stall=3")))

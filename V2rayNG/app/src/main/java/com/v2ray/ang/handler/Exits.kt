@@ -81,7 +81,10 @@ object Exits {
         // 3.0.1: the box moved this phone to another country — by its own choice, from the panel, or back to Auto when a country was turned
         // off. What is open stays where it was opened (a page reloaded on its kept connection showed the old country's address for as long
         // as that connection lived): the running core restarts, on every path that restarts it for other lines (Home, Auto, the updater).
-        if (moved(current(), mine)) MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, true)
+        if (moved(current(), mine)) {
+            MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, true)
+            MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, true)   // 4.0.0: other lines wait for a quiet moment; another country does not
+        }
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_EXIT, mine)
         val w = want()
         if (w != null && settled(w, mine, carried)) MmkvManager.encodeSettings(AppConfig.PREF_ETHA_EXIT_WANT, "")

@@ -188,9 +188,13 @@ object SubscriptionUpdater {
             AngConfigManager.updateConfigViaSub(sub)
             EthaSubscription.mergeDuplicates()   // this fetch may have moved the link onto another copy's address
             if (MmkvManager.decodeSettingsBool(AppConfig.PREF_ETHA_LINES_CHANGED, false)) {
-                // other lines than the running core holds: it restarts on them (nothing happens when it is not running)
+                // other lines than the running core holds (nothing happens when it is not running). 4.0.0: they wait for a quiet
+                // moment (EthaAuto.onLinesPending) — until 3.1.1 this job's restart cut whatever was open, every few hours, whenever
+                // the box had changed the set; another country or another account still restarts at once
                 MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, false)
-                MessageUtil.sendMsg2Service(applicationContext, AppConfig.MSG_STATE_RESTART, "")
+                val now = MmkvManager.decodeSettingsBool(AppConfig.PREF_ETHA_RESTART_NOW, false)
+                MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, false)
+                MessageUtil.sendMsg2Service(applicationContext, if (now) AppConfig.MSG_STATE_RESTART else AppConfig.MSG_ETHA_LINES_PENDING, "")
             }
 
             // Clear notification
