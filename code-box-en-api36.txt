@@ -1,0 +1,7 @@
+The box to put a code in, in 'en', opened as the settings' row opens it; Android API 36
+   title 'Add your code'
+   text 'No code was found to paste. Paste or type it here, or open Telegram, tap ⚡ in the bot and come back.'
+   Add button [794,1372][974,1507]: 'Add'
+   Open Telegram button [106,1372][441,1507]: 'Open Telegram'
+   Cancel button [606,1372][794,1507]: 'Cancel'
+RESULT: the box asks for a code and keeps its three buttons apart
