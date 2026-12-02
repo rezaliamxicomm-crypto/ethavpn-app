@@ -1,0 +1,5 @@
+The empty card in 'en'; Android API 36
+   it says: 'Almost there' | '👇 Tap Paste code — that's all.' | 'Paste code' | 'Scan QR code'
+   Paste button [112,622][968,763]: 'Paste code'
+   Scan button [112,791][968,926]: 'Scan QR code'
+RESULT: the empty card asks for a code

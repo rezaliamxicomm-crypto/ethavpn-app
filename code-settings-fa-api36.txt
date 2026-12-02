@@ -1,0 +1,4 @@
+The settings in 'fa'; Android API 36
+   Add a code row [0,1698][1080,1981]: 'افزودن کد اشتراک' | 'کدی را که از ربات گرفته‌اید بچسبانید یا بنویسید. جای اشتراک فعلی این گوشی را می‌گیرد'
+   Scan row [0,1981][1080,2264]: 'اسکن کد QR' | 'کد را از صفحه‌ی دیگری اسکن کنید. جای اشتراک فعلی این گوشی را می‌گیرد'
+RESULT: the settings have the two rows, whole and in their place

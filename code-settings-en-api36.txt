@@ -1,0 +1,4 @@
+The settings in 'en'; Android API 36
+   Add a code row [0,1698][1080,1981]: 'Add a subscription code' | 'Paste or type a code from the bot. It takes the place of the subscription on this phone'
+   Scan row [0,1981][1080,2264]: 'Scan QR code' | 'Scan a code from another screen. It takes the place of the subscription on this phone'
+RESULT: the settings have the two rows, whole and in their place
