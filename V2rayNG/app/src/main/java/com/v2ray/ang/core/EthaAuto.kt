@@ -200,6 +200,7 @@ class EthaAuto(
     @Volatile private var linesPending = false                   // 4.0.0: a fetch brought other lines and the core still runs on the ones it started with — they wait for a quiet moment (AutoCalm.applyNow)
     @Volatile private var searchSaid = false                     // 4.0.0: the screen has been told of this search (AutoCalm.shown)
     private var fpCheckedAt = 0L                                 // 4.0.0: when the store's line set was last compared with the one the core started with
+    private var storeDiffered = false                            // …and whether it differed then (under the mutex, like fpCheckedAt)
     @Volatile private var markedAt = -1_000_000L                 // when the search's mark was last written
     private var probesThisPass = 0
     private var searchSteps = 0
@@ -414,10 +415,12 @@ class EthaAuto(
         if (!linesPending && ours && linesFp.isNotEmpty() && now - fpCheckedAt >= FP_CHECK_MS) {
             fpCheckedAt = now
             val stored = try { EthaSubscription.linesFingerprint(subscriptionId) } catch (_: Exception) { "" }
-            if (stored.isNotEmpty() && stored != linesFp) {
+            val differs = stored.isNotEmpty() && stored != linesFp
+            if (differs && storeDiffered) {                      // seen twice, FP_CHECK_MS apart: not a fetch caught in the middle of writing the store
                 linesPending = true
                 LogUtil.i(AppConfig.TAG, "Auto: the store holds other lines than the core started with; the core takes them at a quiet moment")
             }
+            storeDiffered = differs
         }
         // 4.0.0: other lines wait until nothing would be cut by taking them — no byte for a while, or a search that has gone on
         if (linesPending && AutoCalm.applyNow(if (searching) searchingForMs(now) else null, now - lastTrafficAt, confirmedNone = false)) {
@@ -705,6 +708,9 @@ class EthaAuto(
             // the line left is held as failed only when its own bytes stopped, or when it is silent through a full window now
             val failed = !curAlive && (pullFailedNow(cur.guid) || !judgeLocked(cur))
             if (failed) condemn(cur.guid)
+            // the line left was whole: whatever raised the alarm was not it, and the line taken is not asked the same question twenty
+            // seconds on — the alarm rests as long as it does when the line in use answers (no hopping between whole lines through a bad minute)
+            else stallQuietUntil = maxOf(stallQuietUntil, mono() + STALL_FALSE_ALARM_REST_MS)
             decision.moved(mono())
             report(AutoCalm.moveTrigger(failed), true)
             saveHealth()
