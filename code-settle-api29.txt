@@ -1,0 +1,4 @@
+before: the phone's subscriptions of ours [ui-code-a, ui-code-b], the one Home shows 'ui-code-a', lines [3, 3, 0]
+the new one arrived with lines: settle said true; of ours [ui-code-b], Home shows 'ui-code-b', lines [0, 3, 0], chosen line '', restart asked true
+a code that brought no lines: settle said false; of ours [ui-code-b], Home shows 'ui-code-b', restart asked false
+RESULT: the newest subscription takes the old one's place, and a code without lines takes nothing
