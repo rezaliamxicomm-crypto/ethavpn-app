@@ -596,6 +596,10 @@ object CoreServiceManager {
                     auto?.onExpired(intent?.getStringExtra("content").orEmpty())   // the box said the subscription ended: nothing to look for (2.1.2)
                 }
 
+                AppConfig.MSG_ETHA_LINES_NOW -> {
+                    auto?.onLinesNow()   // 4.0.0: the customer pressed Refetch (or gave a link) and nothing new came: what waits from an earlier fetch is taken now
+                }
+
                 AppConfig.MSG_ETHA_LINES_PENDING -> {
                     // 4.0.0: a fetch brought other lines. With Auto running they wait for a quiet moment; without it (one line, a
                     // profile of its own) nothing can judge the moment, and the core restarts as it always did

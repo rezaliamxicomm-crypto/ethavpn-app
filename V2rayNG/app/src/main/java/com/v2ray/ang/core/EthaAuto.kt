@@ -387,6 +387,23 @@ class EthaAuto(
         LogUtil.i(AppConfig.TAG, "Auto: the box sent other lines; the core takes them at a quiet moment")
     }
 
+    /** 4.0.0: the customer asked for a fetch by hand — Refetch, a link or a code just given — and it brought nothing new. But lines
+     *  that an earlier fetch of the app's own brought may still wait here, and Refetch is what the app and the bot tell a customer
+     *  whose lines serve badly to press: they are taken now. The store is asked too, should the word that they wait never have
+     *  arrived. (The second review's finding: the flag that marks a change is set only by the fetch that makes it.) */
+    fun onLinesNow() {
+        scope.launch {
+            measuring.withLock {
+                if (stopped) return@withLock
+                val stored = if (ours && linesFp.isNotEmpty()) try { EthaSubscription.linesFingerprint(subscriptionId) } catch (_: Exception) { "" } else ""
+                if (linesPending || (stored.isNotEmpty() && stored != linesFp)) {
+                    linesPending = true
+                    applyLinesLocked("the customer asked for a refetch")
+                }
+            }
+        }
+    }
+
     private fun networkChangedLocked(signature: String) {
         if (signature != network) {
             saveHealth()
@@ -402,13 +419,16 @@ class EthaAuto(
             health.forgive()
         }
         synchronized(samples) { samples.clear(); rateSamples.clear(); lastSampleAt = 0L; stallFloor = -1L }
-        silentAt = 0L                                             // 4.0.0: a verdict held on the old network is not looked at again on this one (the first pass runs)
         stallQuietUntil = maxOf(stallQuietUntil, mono() + STALL_AFTER_SWITCH_MS)   // …and what the apps send in its first seconds is no measure
         synchronized(recentCurrent) { recentCurrent.clear() }      // the chip's recent readings were the old network's (2.1.3)
         decision.firstSwitchDone = false
         val before = schedule.lastNetworkAt
         schedule.networkChanged(mono(), NETWORK_SETTLE_MS)
         if (schedule.lastNetworkAt != before) {
+            // 4.0.0: a verdict held on the old network is not looked at again on this one — the first pass runs. Only here: an event
+            // the schedule takes for the same one (a second within a minute) starts no pass, and a held verdict wiped by it would
+            // have left a dead set unlooked-at until the trickle came round (the second review's finding)
+            silentAt = 0L
             schedule.order = order()
             probesThisPass = 0
             LogUtil.i(AppConfig.TAG, "Auto: the network changed ($network); the first pass runs again from ${NETWORK_SETTLE_MS / 1000} s on")
@@ -472,6 +492,11 @@ class EthaAuto(
                 val cur = byGuid[current]
                 if (cur != null) { sweepLocked(cur, emptyList(), silentReason, second = true); return }
                 silentAt = 0L
+            } else {
+                // the verdict is held, and so is the tick: nothing else is measured or decided until the second look. (The second
+                // review's finding: the pass went on meanwhile — its step, then a decision on a number left from another network and
+                // a pull on a dead line — and the search began some sixteen seconds after the first sweep, not six.)
+                return
             }
         }
         // the stall detector: on the tunnel's TCP payload counters alone (no samples without them), judged at the newest sample's
@@ -712,6 +737,7 @@ class EthaAuto(
     private fun curStaysLocked(cur: Line, reason: String, windowMs: Long): Boolean {
         val p = if (reason == "stall") pullLocked(cur, "s") else null
         if (reason != "stall" || p == null || p.carries) {
+            silentAt = 0L                                         // the line in use answers: a verdict held a moment ago is answered with it
             stallQuietUntil = mono() + STALL_FALSE_ALARM_REST_MS
             LogUtil.i(AppConfig.TAG, "Auto: ${nameOf(cur.guid)} answers within $windowMs ms ($reason): staying")
             if (p?.endLetter == "w") slowEscapeLocked("slow under a stall")   // it carries, slowly: a faster line may take over
@@ -1140,6 +1166,7 @@ class EthaAuto(
             return false
         }
         current = guid
+        silentAt = 0L                                            // 4.0.0: a line was taken: "nothing answers", held a moment ago, is answered
         passRateKbps = 0
         // 3.1.1: what is open stays on the line that was left, and may go on asking it in vain: that is no stall of this one —
         // and the bytes of the last seconds were the old line's, not this one's rate
@@ -1410,6 +1437,7 @@ class EthaAuto(
     /** 4.0.0: the core restarts on the lines that waited (onLinesChanged). In a search the engine that starts on them goes on with
      *  it and measures the new lines first (the mark, restartingForLines) — as when a search's own call brought them, until 3.1.1. */
     private fun applyLinesLocked(why: String) {
+        if (stopped) return                                      // an engine stopped under a measurement restarts nothing: the core that runs is not its own (the second review's finding)
         linesPending = false
         if (searching) { markedAt = -1_000_000L; markSearching(true) }   // fresh at the moment it matters: the engine that starts next reads it
         if (searching && searchSaid) saidLeftAt = mono()         // the screen knows of this search: the engine that starts next goes on saying it
@@ -1636,7 +1664,7 @@ class EthaAuto(
         private const val PULL_FAILED_FOR_MS = 60_000L         // a line whose pull failed is not believed by its HEAD for this long
         private const val FP_CHECK_MS = 30_000L                // 4.0.0: the store's line set is compared with the one the core started with this often
         private const val WAIT_ASK_MS = 5_000L                 // 4.0.0: while lines wait, the stored policy is asked this often whether they are to wait at all
-        private const val SAID_CARRY_MS = 30_000L              // 4.0.0: a search the screen knew of goes on being said by the engine that restarts on other lines within this
+        private const val SAID_CARRY_MS = 60_000L              // 4.0.0: a search the screen knew of goes on being said by the engine that restarts on other lines within this (that engine needs some half a minute to its own search: its first pass, the failover, two looks)
         @Volatile private var saidLeftAt = -1_000_000L         // …when such an engine left (process-wide, like the search's calls: an engine lives from one start of the core to the next)
 
         // Process-wide, not the engine's: an engine lives from one start of the core to the next, and a fetch that brings other

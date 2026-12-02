@@ -813,6 +813,10 @@ class HomeActivity : HelperBaseActivity() {
                 // whatever the customer was doing at the moment the app was opened
                 if (now || byHand) restartCore() else MessageUtil.sendMsg2Service(this, AppConfig.MSG_ETHA_LINES_PENDING, "")
             }
+        } else if (byHand && mainViewModel.isRunning.value == true) {
+            // 4.0.0: this fetch brought nothing new — but lines an earlier fetch of the app's own brought may still wait in the
+            // engine, and the customer has now asked: they are taken at once (EthaAuto.onLinesNow; the second review's finding)
+            MessageUtil.sendMsg2Service(this, AppConfig.MSG_ETHA_LINES_NOW, "")
         }
     }
 

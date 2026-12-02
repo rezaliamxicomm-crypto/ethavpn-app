@@ -306,6 +306,7 @@ object AppConfig {
     const val MSG_ETHA_EXITS_MEASURED = 91  // service → UI: "code=ms,…" (-1 failed)
     const val MSG_ETHA_DEVICES = 93         // fetch → UI: the box refused the link for the device limit (content: "limit,active")
     const val MSG_ETHA_LINES_PENDING = 94   // app → service (4.0.0): a fetch brought other lines; the engine takes them at a quiet moment (EthaAuto.onLinesPending)
+    const val MSG_ETHA_LINES_NOW = 95       // app → service (4.0.0): the customer's own fetch brought nothing new: lines that wait from an earlier fetch are taken now (EthaAuto.onLinesNow)
     const val MSG_ETHA_EXPIRED = 89         // app → service: the box said the subscription ended, a signed 403 (content: its guid); the engine stops looking (2.1.2)
 
     /** Notification channel IDs and names. */
