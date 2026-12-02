@@ -93,6 +93,7 @@ class HomeActivity : HelperBaseActivity() {
     private var refreshing = false        // a subscription fetch is running (quiet, or asked for with Refresh)
     private var clipboardTried: String? = null   // the link last taken from the clipboard (no second import of the same one)
     private var clipSeenAt = 0L                  // the clipboard last read for a phone whose subscription ended, by the time it was set (4.0.0)
+    private var linkBoxDialog: AlertDialog? = null   // the box to paste or type a code in, while it is up (the on-device test looks at it)
     private var testing = false           // Test latency is running: the button is busy, the chip says so
     private var searching = false         // Auto found no line answering (the service's state)
     private var outage = false            // …and the box says this network blocks every line right now (the hint's word): the text says so
@@ -661,6 +662,7 @@ class HomeActivity : HelperBaseActivity() {
             .setNeutralButton(R.string.etha_link_box_telegram, null)
             .setNegativeButton(android.R.string.cancel, null)
             .create()
+        linkBoxDialog = dialog
         fun useLink(link: String) {
             dialog.dismiss()
             clipboardTried = link
@@ -679,6 +681,9 @@ class HomeActivity : HelperBaseActivity() {
         }
         dialog.show()
     }
+
+    /** The box while it is on the screen (CodeScreensTest). */
+    fun linkBox(): AlertDialog? = linkBoxDialog?.takeIf { it.isShowing }
 
     private fun scanLink() {
         launchQRCodeScanner { result ->
