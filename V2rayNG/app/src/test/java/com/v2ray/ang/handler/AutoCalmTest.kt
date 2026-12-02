@@ -74,7 +74,7 @@ class AutoCalmTest {
         assertFalse(AutoCalm.shown(AutoCalm.SEARCH_SHOWN_AFTER_MS - 1, false))
         assertTrue(AutoCalm.shown(AutoCalm.SEARCH_SHOWN_AFTER_MS, false))
         assertTrue(AutoCalm.shown(0L, confirmed = true))
-        // a search that goes on across a restart of the core counts from its own beginning
+        // the engine counts from the moment THIS search was entered: on a network that drops again and again every gap is a new one
         assertTrue(AutoCalm.shown(120_000L, false))
     }
 

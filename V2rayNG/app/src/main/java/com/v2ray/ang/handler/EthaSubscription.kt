@@ -261,8 +261,8 @@ object EthaSubscription {
         if (!selectedIsIn(kept.guid)) MmkvManager.setSelectServer("")
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_PINNED, false)
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LAST_TEST, 0L)
+        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, true)   // another account's lines: at once, not at a quiet moment (AutoCalm) — written first, see Exits.remember
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, true)
-        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, true)   // another account's lines: at once, not at a quiet moment (AutoCalm)
         return true
     }
 

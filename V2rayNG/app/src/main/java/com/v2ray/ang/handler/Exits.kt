@@ -82,8 +82,8 @@ object Exits {
         // off. What is open stays where it was opened (a page reloaded on its kept connection showed the old country's address for as long
         // as that connection lived): the running core restarts, on every path that restarts it for other lines (Home, Auto, the updater).
         if (moved(current(), mine)) {
+            MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, true)   // 4.0.0: other lines wait for a quiet moment; another country does not — written first: a reader in the other process between the two must not take this change for one that waits
             MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, true)
-            MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, true)   // 4.0.0: other lines wait for a quiet moment; another country does not
         }
         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_EXIT, mine)
         val w = want()

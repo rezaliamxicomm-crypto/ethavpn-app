@@ -730,7 +730,7 @@ class HomeActivity : HelperBaseActivity() {
             }
             withContext(Dispatchers.Main) {
                 hideLoading()
-                afterFetch()
+                afterFetch(byHand = true)   // a link or a code the customer has just given: what it brings is taken now
                 val servers = sub?.let { MmkvManager.decodeServerList(it.guid) }.orEmpty()
                 val taken = !ours || EthaSubscription.sameAccount(sub?.subscription?.url, link)   // the account just asked for is the one the phone holds now
                 if (servers.isEmpty() || !taken) {
@@ -785,14 +785,15 @@ class HomeActivity : HelperBaseActivity() {
             withContext(Dispatchers.Main) {
                 hideLoading()
                 refreshing = false
-                afterFetch()
+                afterFetch(byHand = true)   // the customer pressed Refetch: what it brings is taken now
                 if (result.successCount > 0) toastSuccess(R.string.etha_refreshed) else toastError(R.string.toast_failure)
             }
         }
     }
 
-    /** After any fetch: the screen, the background schedule, and a running core restarted when the lines changed. */
-    private fun afterFetch() {
+    /** After any fetch: the screen, the background schedule, and — when the lines changed — a running core restarted or told that
+     *  other lines wait. [byHand]: the customer asked for this fetch (Refetch, a link or a code just given). */
+    private fun afterFetch(byHand: Boolean = false) {
         refreshSubscription()
         render()
         maybeShowUpdate()
@@ -805,10 +806,12 @@ class HomeActivity : HelperBaseActivity() {
             val now = MmkvManager.decodeSettingsBool(AppConfig.PREF_ETHA_RESTART_NOW, false)
             MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, false)
             if (mainViewModel.isRunning.value == true) {
-                // the core holds the set it started with. Another country or another account: at once — what is open must not stay
-                // where it was opened. Other lines of the same account (4.0.0): the engine takes them at a quiet moment — until
-                // 3.1.1 this restart cut whatever the customer was doing at the moment the app was opened
-                if (now) restartCore() else MessageUtil.sendMsg2Service(this, AppConfig.MSG_ETHA_LINES_PENDING, "")
+                // the core holds the set it started with. Another country, account or user id: at once — what is open must not stay
+                // where it was opened. A fetch the customer asked for: at once too — Refetch is what the app and the bot tell a
+                // customer whose lines serve badly to press, and it must do something (the review's finding). Other lines that a
+                // fetch of the app's own brought (4.0.0): the engine takes them at a quiet moment — until 3.1.1 this restart cut
+                // whatever the customer was doing at the moment the app was opened
+                if (now || byHand) restartCore() else MessageUtil.sendMsg2Service(this, AppConfig.MSG_ETHA_LINES_PENDING, "")
             }
         }
     }

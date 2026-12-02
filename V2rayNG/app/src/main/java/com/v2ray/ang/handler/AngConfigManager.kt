@@ -680,9 +680,10 @@ object AngConfigManager {
                     val after = EthaSubscription.linesFingerprint(it.guid)
                     MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_FP, after)
                     if (before.isNotEmpty() && after != before) {
-                        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, true)
                         // 4.0.0: other addresses wait for a quiet moment; another user id does not — the box may refuse the old one already
+                        // (the flag that says "at once" is written first: see Exits.remember)
                         if (EthaReport.userIds(after) != EthaReport.userIds(before)) MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, true)
+                        MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINES_CHANGED, true)
                     }
                 }
                 it.subscription.lastUpdated = System.currentTimeMillis()

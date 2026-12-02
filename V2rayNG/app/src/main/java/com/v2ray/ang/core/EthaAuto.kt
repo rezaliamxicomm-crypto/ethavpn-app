@@ -209,6 +209,11 @@ class EthaAuto(
     @Volatile private var restartingForLines = false             // the engine's own fetch brought other lines and the core restarts on them: the search goes on in the next engine
     @Volatile private var linesPending = false                   // 4.0.0: a fetch brought other lines and the core still runs on the ones it started with — they wait for a quiet moment (AutoCalm.applyNow)
     @Volatile private var searchSaid = false                     // 4.0.0: the screen has been told of this search (AutoCalm.shown)
+    // 4.0.0: when THIS search was entered, on the engine's clock. The ten-minute gate counts from the search's first beginning
+    // (AutoSchedule.searchingSince: a search resumed within two minutes of the last one's end is the same search to the box's
+    // calls) — but the screen's grace and the rule for lines that wait ask how long nothing has answered NOW: on a network that
+    // drops again and again (the metro) every gap is a new one, not only the first (the review's finding)
+    @Volatile private var searchEnteredAt = 0L
     private var fpCheckedAt = 0L                                 // 4.0.0: when the store's line set was last compared with the one the core started with
     private var storeDiffered = false                            // …and whether it differed then (under the mutex, like fpCheckedAt)
     @Volatile private var markedAt = -1_000_000L                 // when the search's mark was last written
@@ -773,7 +778,7 @@ class EthaAuto(
      *  often than its lines, and which it was is found out when the link answers (confirmLocked). A failure already held —
      *  its full-window probe failed — stays held. */
     private fun silentLocked(cur: Line) {
-        if (pullFailedNow(cur.guid)) { condemn(cur.guid); return }
+        if (pullFailedNow(cur.guid)) { condemn(cur.guid, quiet = true); return }
         if (results[cur.guid] != -1L) noted.add(cur.guid)        // a note for the report, not a failure — one already held stays held
         results[cur.guid] = -1L
         synchronized(probedSinceReport) { probedSinceReport.add(cur.guid) }
@@ -922,13 +927,13 @@ class EthaAuto(
     }
 
     /** The line failed for good within this session: its result and its memory say so (its retry backs off). */
-    private fun condemn(guid: String) {
+    private fun condemn(guid: String, quiet: Boolean = false) {
         val again = results[guid] == -1L && guid !in noted       // already held as failed this episode: one failure on the memory, not two (2.1.2) — a note is not that
         noted.remove(guid)
         results[guid] = -1L
         if (!again) health.failed(labels.getValue(guid), System.currentTimeMillis() / 1000, policy)
         synchronized(probedSinceReport) { probedSinceReport.add(guid) }
-        if (guid == current) tellLatency()
+        if (guid == current && !quiet) tellLatency()             // [quiet]: a search is about to begin, and the chip waits for it to be said (4.0.0)
     }
 
     /** Searching: a step over every line in turn (two lines). The first to answer takes new connections. Every tenth step on
@@ -1349,14 +1354,15 @@ class EthaAuto(
         return false
     }
 
-    /** How long this search has gone on — from its own beginning, across a restart of the core on other lines (AutoSchedule). */
-    private fun searchingForMs(now: Long): Long = schedule.searchingSince?.let { maxOf(0L, now - it) } ?: 0L
+    /** For how long nothing has answered in THIS search (searchEnteredAt) — not since the first of a run of searches. */
+    private fun searchingForMs(now: Long): Long = if (searching) maxOf(0L, now - searchEnteredAt) else 0L
 
     /** 4.0.0: the core restarts on the lines that waited (onLinesChanged). In a search the engine that starts on them goes on with
      *  it and measures the new lines first (the mark, restartingForLines) — as when a search's own call brought them, until 3.1.1. */
     private fun applyLinesLocked(why: String) {
         linesPending = false
         if (searching) { markedAt = -1_000_000L; markSearching(true) }   // fresh at the moment it matters: the engine that starts next reads it
+        if (searching && searchSaid) saidLeftAt = mono()         // the screen knows of this search: the engine that starts next goes on saying it
         LogUtil.i(AppConfig.TAG, "Auto: the core restarts on the lines the box sent ($why)")
         restartingForLines = true
         onLinesChanged()
@@ -1431,6 +1437,10 @@ class EthaAuto(
         LogUtil.i(AppConfig.TAG, if (dead) "Auto: no line answers — searching${if (outage) " (the box says this network blocks every line right now)" else ""}" else "Auto: a line answers again")
         val now = mono()
         if (dead) {
+            searchEnteredAt = now
+            // a search the screen had been told of, whose engine restarted on other lines a moment ago, and they do not answer either:
+            // the same outage — it is not hidden again for ten seconds (once: the next search is judged by itself)
+            if (now - saidLeftAt <= SAID_CARRY_MS) { searchSaid = true; saidLeftAt = -1_000_000L }
             searchSteps = 0
             movedWhileSearching = false
             confirmDue = false
@@ -1487,9 +1497,16 @@ class EthaAuto(
                         // another country, or another account: what is open must not stay where it was opened — at once, as before
                         MmkvManager.encodeSettings(AppConfig.PREF_ETHA_RESTART_NOW, false)
                         if (searching) { markedAt = -1_000_000L; markSearching(true) }   // fresh at the moment it matters: the engine that starts next reads it
-                        LogUtil.i(AppConfig.TAG, "Auto: the fetch brought another country or account; the core restarts on it")
+                        if (searching && searchSaid) saidLeftAt = mono()
+                        LogUtil.i(AppConfig.TAG, "Auto: the fetch brought another country, account or user id; the core restarts on it")
                         restartingForLines = true
                         onLinesChanged()
+                    } else if (stopped) {
+                        // this engine was stopped while its call was under way (the VPN switched off and on, a restart for another
+                        // reason) and the call has only now stored another set: the core that runs was built before it. The word goes
+                        // to the service — for the engine that lives now, or a restart where there is none (until 3.1.1 the restart
+                        // was sent from here; the review's finding)
+                        MessageUtil.sendMsg2Service(service, AppConfig.MSG_ETHA_LINES_PENDING, "")
                     } else {
                         // 4.0.0: other lines of the same account wait (linesPending). Until 3.1.1 the core restarted on them here, at
                         // once — after a failover, in the middle of whatever the customer was doing. In a search the link has just
@@ -1568,6 +1585,8 @@ class EthaAuto(
         private const val MAX_AT_ONCE = 16                     // …and never more lines than this in one measurement
         private const val PULL_FAILED_FOR_MS = 60_000L         // a line whose pull failed is not believed by its HEAD for this long
         private const val FP_CHECK_MS = 30_000L                // 4.0.0: the store's line set is compared with the one the core started with this often
+        private const val SAID_CARRY_MS = 30_000L              // 4.0.0: a search the screen knew of goes on being said by the engine that restarts on other lines within this
+        @Volatile private var saidLeftAt = -1_000_000L         // …when such an engine left (process-wide, like the search's calls: an engine lives from one start of the core to the next)
 
         // Process-wide, not the engine's: an engine lives from one start of the core to the next, and a fetch that brings other
         // lines restarts the core. Were these the engine's, every such restart would begin the search's calls anew — fetch, restart,
