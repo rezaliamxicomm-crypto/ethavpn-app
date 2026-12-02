@@ -1,0 +1,5 @@
+The empty card in 'fa'; Android API 36
+   it says: 'تقریباً تمام است' | '👇 روی «چسباندن کد» بزنید؛ همین.' | 'چسباندن کد' | 'اسکن کد QR'
+   Paste button [112,622][968,763]: 'چسباندن کد'
+   Scan button [112,791][968,926]: 'اسکن کد QR'
+RESULT: the empty card asks for a code
