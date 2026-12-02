@@ -228,6 +228,7 @@ class EthaAuto(
     private var silentAt = 0L                                    // when a sweep found no line and held its verdict; 0: nothing is held
     private var silentReason = ""                                // …and what had set that sweep off
     private var lastTickAt = 0L                                  // when the tick last came this far (under the mutex): a long gap is a sleep
+    private var silentRearmed = false                            // a held verdict's look has been put off once by a wake: not again
     private var fpCheckedAt = 0L                                 // 4.0.0: when the store's line set was last compared with the one the core started with
     private var waitAskedAt = -1_000_000L                        // 4.0.0: when the stored policy was last asked whether lines are to wait at all (`calm`)
     private var storeDiffered = false                            // …and whether it differed then (under the mutex, like fpCheckedAt)
@@ -433,6 +434,12 @@ class EthaAuto(
             schedule.order = order()
             probesThisPass = 0
             LogUtil.i(AppConfig.TAG, "Auto: the network changed ($network); the first pass runs again from ${NETWORK_SETTLE_MS / 1000} s on")
+        } else if (silentAt != 0L) {
+            // the event starts no pass (the schedule takes it for the one of a moment ago), so the held verdict is kept — and its
+            // second look waits for this network to settle, like everything else (the last review's finding: it came three seconds
+            // after the network did, and what it found was final)
+            silentAt = mono() + NETWORK_SETTLE_MS - AutoCalm.SECOND_LOOK_MS
+            silentRearmed = true
         }
     }
 
@@ -491,7 +498,9 @@ class EthaAuto(
         // (the iPhone's review found the same question there: a verdict held across a sleep is kept, and looked at after the wake)
         val slept = lastTickAt != 0L && now - lastTickAt > TICK_SLEPT_MS
         lastTickAt = now
-        if (slept && silentAt != 0L) silentAt = now
+        // …once a verdict: a phone that wakes for a second or two at a time would otherwise put the look off at every wake (the last
+        // review's finding) — after the first such wake the look is taken at the first tick, as it was before
+        if (slept && silentAt != 0L && !silentRearmed) { silentAt = now; silentRearmed = true }
         if (silentAt != 0L) {
             if (searching) silentAt = 0L                          // a search began by another road (the memory's): nothing is held
             else if (now - silentAt >= AutoCalm.SECOND_LOOK_MS) {
@@ -810,6 +819,7 @@ class EthaAuto(
             // seconds on — the alarm rests as long as it does when the line in use answers (no hopping between whole lines through a bad minute)
             else stallQuietUntil = maxOf(stallQuietUntil, mono() + STALL_FALSE_ALARM_REST_MS)
             decision.moved(mono())
+            silentAt = 0L                                        // a line that answered a moment ago was taken: "nothing answers", if it was held, is answered
             report(AutoCalm.moveTrigger(failed), true)
             saveHealth()
             if (searching) updateSearchingLocked()               // a failover started inside a search took a line that answers: the search is over
@@ -930,6 +940,7 @@ class EthaAuto(
      *  gone calls the box six seconds later than it used to. */
     private fun holdLocked(reason: String, windowMs: Long) {
         silentAt = mono()
+        silentRearmed = false
         silentReason = reason
         LogUtil.i(AppConfig.TAG, "Auto: no line answered within $windowMs ms ($reason); every line once more in ${AutoCalm.SECOND_LOOK_MS / 1000} s before anything is called a search")
     }
@@ -1172,7 +1183,6 @@ class EthaAuto(
             return false
         }
         current = guid
-        silentAt = 0L                                            // 4.0.0: a line was taken: "nothing answers", held a moment ago, is answered
         passRateKbps = 0
         // 3.1.1: what is open stays on the line that was left, and may go on asking it in vain: that is no stall of this one —
         // and the bytes of the last seconds were the old line's, not this one's rate
@@ -1443,7 +1453,7 @@ class EthaAuto(
     /** 4.0.0: the core restarts on the lines that waited (onLinesChanged). In a search the engine that starts on them goes on with
      *  it and measures the new lines first (the mark, restartingForLines) — as when a search's own call brought them, until 3.1.1. */
     private fun applyLinesLocked(why: String) {
-        if (stopped) return                                      // an engine stopped under a measurement restarts nothing: the core that runs is not its own (the second review's finding)
+        if (stopped || restartingForLines) return                // an engine stopped under a measurement restarts nothing (the core that runs is not its own), and the restart is asked for once
         linesPending = false
         if (searching) { markedAt = -1_000_000L; markSearching(true) }   // fresh at the moment it matters: the engine that starts next reads it
         if (searching && searchSaid) saidLeftAt = mono()         // the screen knows of this search: the engine that starts next goes on saying it
