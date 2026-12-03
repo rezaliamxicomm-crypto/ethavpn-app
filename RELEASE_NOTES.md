@@ -1,3 +1,5 @@
+4.0.1: two fixes. SkyRay no longer closes when you add a subscription code from Settings with the code already copied. And when you reopen the app while connected, it shows your connection at once instead of "Connecting…".
+
 4.0.0: a steadier connection — SkyRay now holds on to its line instead of changing it at every slow moment, and takes new lines from the server only while the phone is idle, not in the middle of what you are doing. You can also add or change your subscription from Settings.
 
 3.1.1: the app now notices by itself when its line stops carrying while you are using it — it watches what your apps send and what comes back, and when what they sent has waited a few seconds without a single byte in return it tests the line and moves to another one at once, with the screen off too (before, a line that died under you was found only at the next routine test or when you opened the app). An update notice no longer stands in front of Connect: when you are not connected it offers Connect first, then the update. Other apps on the phone can no longer switch the VPN off.
