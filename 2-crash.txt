@@ -1,0 +1,12 @@
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: FATAL EXCEPTION: main
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: Process: com.allion.skyray, PID: 4723
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method 'android.view.View android.view.View.findFocus()' on a null object reference
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: 	at android.view.ViewRootImpl.handleWindowFocusChanged(ViewRootImpl.java:2881)
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: 	at android.view.ViewRootImpl.access$1100(ViewRootImpl.java:142)
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: 	at android.view.ViewRootImpl$ViewRootHandler.handleMessage(ViewRootImpl.java:4533)
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:107)
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:214)
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:7356)
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:492)
+12-03 01:21:37.664  4723  4723 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:930)

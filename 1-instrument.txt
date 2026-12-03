@@ -1,0 +1,17 @@
+
+com.v2ray.ang.ServersSheetTest:...
+com.v2ray.ang.HomeScreenTest:.....
+com.v2ray.ang.CodeScreensTest:.
+Process crashed while executing theBoxTakesACodeThatIsAlreadyCopiedAndTheAppLives(com.v2ray.ang.CodeScreensTest):
+java.lang.NullPointerException: Attempt to invoke virtual method 'android.view.View android.view.View.findFocus()' on a null object reference
+	at android.view.ViewRootImpl.handleWindowFocusChanged(ViewRootImpl.java:2881)
+	at android.view.ViewRootImpl.access$1100(ViewRootImpl.java:142)
+	at android.view.ViewRootImpl$ViewRootHandler.handleMessage(ViewRootImpl.java:4533)
+	at android.os.Handler.dispatchMessage(Handler.java:107)
+	at android.os.Looper.loop(Looper.java:214)
+	at android.app.ActivityThread.main(ActivityThread.java:7356)
+	at java.lang.reflect.Method.invoke(Native Method)
+	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:492)
+	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:930)
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
