@@ -968,9 +968,10 @@ class EthaAuto(
         val out = measureOnce(all, all.size, if (onFallback) AppConfig.ETHA_PROBE_FALLBACK_URL else AppConfig.ETHA_PROBE_URL, timeout)
         val fb: Map<String, Long> = try { beside?.get() ?: emptyMap() } catch (_: Exception) { emptyMap() }
         if (out.isEmpty()) {                                     // no measurement at all (the core restarting; 4.0.2: taken in the dark)
-            // 4.0.2: a SECOND look that was no look leaves the first one's verdict standing — it is taken again
-            // SECOND_LOOK_MS on, awake (the iPhone's rule since 4.0.0); a first look that was none is simply none
-            if (secondLook) { silentAt = mono(); silentRearmed = true; silentReason = reason }
+            // 4.0.2: a SECOND look that was no look leaves the first one's verdict standing — it is taken again once the phone
+            // is awake, at once: the wait between the two looks has been had (the iPhone's rule since 4.0.0); a first look
+            // that was none is simply none
+            if (secondLook && !searching) { silentAt = mono() - AutoCalm.SECOND_LOOK_MS; silentRearmed = true; silentReason = reason }
             return
         }
         val why = "failover after $reason"
