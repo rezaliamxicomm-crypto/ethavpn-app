@@ -331,39 +331,49 @@ class CodeScreensTest {
         MmkvManager.encodeSettings(AppConfig.PREF_LANGUAGE, "en")
         account(made[0], 'a', lines = false)      // held, in its days, without lines: the take ends in a word, not in a Connect (no VPN question on the screen)
         val text = ArrayList<String>(); val problems = ArrayList<String>()
+        fun <T> resumed(c: Class<T>): T? = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance(c).firstOrNull()
+        var started: HomeActivity? = null
         shell("svc wifi disable"); shell("svc data disable")
         try {
             SystemClock.sleep(1_500)
-            ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
-                SystemClock.sleep(2_000)
+            // Home by the instrumentation itself, not by an ActivityScenario: the settings' row hands Home another intent, and
+            // a scenario no longer knows the screen it started once that screen's intent is not the one it was started with
+            val home = inst.startActivitySync(Intent(inst.targetContext, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as HomeActivity
+            started = home
+            SystemClock.sleep(2_000)
+            inst.waitForIdleSync()
+            inst.runOnMainSync { home.startActivity(Intent(home, EthaSettingsActivity::class.java)) }
+            SystemClock.sleep(2_000)
+            inst.waitForIdleSync()
+            var tapped = false
+            inst.runOnMainSync {
+                val settings = resumed(EthaSettingsActivity::class.java)
+                if (settings == null) { problems.add("the settings are not on the screen"); return@runOnMainSync }
+                // copied while a screen of ours has the focus, as the customer copies it in Telegram and comes back
+                (settings.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("code", "a".repeat(32)))
+                text.add("A phone that holds a subscription: Home, the settings, a code on the clipboard, the row \"Add a subscription code\" tapped; Android API ${Build.VERSION.SDK_INT}")
+                settings.findViewById<View>(R.id.layout_code).performClick()
+                tapped = true
+            }
+            if (tapped) {
+                SystemClock.sleep(5_000)
                 inst.waitForIdleSync()
-                scenario.onActivity { a -> a.startActivity(Intent(a, EthaSettingsActivity::class.java)) }
-                SystemClock.sleep(2_000)
-                inst.waitForIdleSync()
-                var tapped = false
                 inst.runOnMainSync {
-                    val settings = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<EthaSettingsActivity>().firstOrNull()
-                    if (settings == null) { problems.add("the settings are not on the screen"); return@runOnMainSync }
-                    // copied while a screen of ours has the focus, as the customer copies it in Telegram and comes back
-                    (settings.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("code", "a".repeat(32)))
-                    text.add("A phone that holds a subscription: Home, the settings, a code on the clipboard, the row \"Add a subscription code\" tapped; Android API ${Build.VERSION.SDK_INT}")
-                    settings.findViewById<View>(R.id.layout_code).performClick()
-                    tapped = true
+                    val h = resumed(HomeActivity::class.java)
+                    if (h == null) { problems.add("Home is not on the screen after the settings' row"); return@runOnMainSync }
+                    text.add("   the app is alive and Home is back; the box is ${if (h.linkBox() == null) "gone: it took what was copied" else "still up"}")
+                    if (h.linkBox() != null) problems.add("the box is still up: it did not take the code that was copied")
+                    // nothing of this test stays on the clipboard for the next one (written while a screen of ours has the focus)
+                    (h.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("", ""))
                 }
-                if (tapped) {
-                    SystemClock.sleep(5_000)
-                    inst.waitForIdleSync()
-                    scenario.onActivity { h ->
-                        text.add("   the app is alive and Home is back; the box is ${if (h.linkBox() == null) "gone: it took what was copied" else "still up"}")
-                        if (h.linkBox() != null) problems.add("the box is still up: it did not take the code that was copied")
-                    }
-                    shot(tag)
-                    if (EthaSubscription.find()?.guid != made[0]) problems.add("the phone no longer holds its subscription")
-                }
+                shot(tag)
+                if (EthaSubscription.find()?.guid != made[0]) problems.add("the phone no longer holds its subscription")
             }
         } catch (e: Throwable) {
             problems.add("the test itself failed: $e")
         } finally {
+            val h = started
+            if (h != null) { try { inst.runOnMainSync { h.finish() } } catch (_: Throwable) { } }
             shell("svc wifi enable"); shell("svc data enable")
         }
         report(tag, text, problems, "the box takes the code that is already copied, closes, and the app goes on")
