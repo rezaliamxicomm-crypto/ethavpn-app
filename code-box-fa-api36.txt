@@ -1,0 +1,7 @@
+The box to put a code in, in 'fa', opened as the settings' row opens it; Android API 36
+   title 'کد اشتراک خود را اضافه کنید'
+   text 'کدی برای چسباندن پیدا نشد. آن را همین‌جا بچسبانید یا بنویسید، یا تلگرام را باز کنید، در ربات روی ⚡ بزنید و برگردید.'
+   Add button [106,1374][286,1509]: 'افزودن'
+   Open Telegram button [687,1374][974,1509]: 'باز کردن تلگرام'
+   Cancel button [286,1374][466,1509]: 'لغو'
+RESULT: the box asks for a code and keeps its three buttons apart
