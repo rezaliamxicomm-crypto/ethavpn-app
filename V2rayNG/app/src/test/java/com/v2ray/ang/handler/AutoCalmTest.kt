@@ -118,35 +118,4 @@ class AutoCalmTest {
         assertFalse(AutoCalm.carried(-1L))
         assertEquals(4_096L, AutoCalm.CARRY_MIN_BYTES)
     }
-
-    @Test
-    fun aPullIsBelievedUnlessTheLineCarriedInBulkMeanwhile() {
-        // a line the network has soft-killed lets a handshake's few kilobytes through and nothing more: its pull is believed
-        assertFalse(AutoCalm.carriedBulk(0L))
-        assertFalse(AutoCalm.carriedBulk(AutoCalm.CARRY_MIN_BYTES))
-        assertFalse(AutoCalm.carriedBulk(AutoCalm.CARRY_BULK_BYTES - 1))
-        assertFalse(AutoCalm.carriedBulk(-1L))
-        // half of what the pull itself asks for came back for the phone's own apps: the line carries
-        assertTrue(AutoCalm.carriedBulk(AutoCalm.CARRY_BULK_BYTES))
-        assertTrue(AutoCalm.carriedBulk(2_000_000L))
-        assertEquals(65_536L, AutoCalm.CARRY_BULK_BYTES)
-        assertTrue(AutoCalm.CARRY_BULK_BYTES > AutoCalm.CARRY_MIN_BYTES)
-    }
-
-    @Test
-    fun aMeasurementThePhoneSleptUnderIsNoMeasurement() {
-        // awake all the way: the two clocks ran alike
-        assertFalse(AutoCalm.sleptUnder(elapsedMs = 4_000L, awakeMs = 4_000L, heldAtStart = false, heldAtEnd = false))
-        assertFalse(AutoCalm.sleptUnder(4_000L, 3_990L, heldAtStart = false, heldAtEnd = false))      // they are read one after the other
-        assertFalse(AutoCalm.sleptUnder(4_000L, 4_000L - AutoCalm.SLEEP_SLACK_MS, heldAtStart = false, heldAtEnd = false))
-        // the clock that runs through a sleep got ahead of the awake clock: the phone slept under it
-        assertTrue(AutoCalm.sleptUnder(4_000L, 4_000L - AutoCalm.SLEEP_SLACK_MS - 1, heldAtStart = false, heldAtEnd = false))
-        assertTrue(AutoCalm.sleptUnder(600_000L, 4_000L, heldAtStart = false, heldAtEnd = false))
-        // the system was holding the app back when it began, or when it ended: its time limits ran out in the dark
-        assertTrue(AutoCalm.sleptUnder(4_000L, 4_000L, heldAtStart = true, heldAtEnd = false))
-        assertTrue(AutoCalm.sleptUnder(4_000L, 4_000L, heldAtStart = false, heldAtEnd = true))
-        // an awake clock ahead of the other (it cannot be, but for the order of the two readings): nothing slept
-        assertFalse(AutoCalm.sleptUnder(4_000L, 4_500L, heldAtStart = false, heldAtEnd = false))
-        assertEquals(1_000L, AutoCalm.SLEEP_SLACK_MS)
-    }
 }

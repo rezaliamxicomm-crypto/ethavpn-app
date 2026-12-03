@@ -82,11 +82,11 @@ object EthaReport {
         return nowSec - at in -5L..BEAT_FRESH_S
     }
 
-    /** The report with what 4.0.2's rules did since a fetch last carried one — `;k=<asked>/<stayed>/<answering>/<dark>`: tests
-     *  and pulls of the line in use not believed at once because the phone's own bytes were passing; of them the times the line
-     *  stayed; sweeps in which the line in use answered and stayed; measurements that were none because they were taken in the
-     *  dark. Moves that never happened leave no other trace: without this the box could not tell whether the rules do anything.
-     *  Nothing done: nothing added. The box ignores a key it does not know. Empty stays empty. */
+    /** The report with what 4.0.2's rules did since a fetch last carried one — `;k=<asked>/<stayed>/<answering>`: failed tests
+     *  of the line in use asked again because the phone's own bytes were passing; of them the times the line answered and
+     *  stayed; sweeps in which the line in use answered and stayed. Moves that never happened leave no other trace: without
+     *  this the box could not tell whether the rules do anything. Nothing done: nothing added. The box ignores a key it does
+     *  not know. Empty stays empty. */
     fun withCalm(report: String, k: IntArray): String =
         if (report.isEmpty() || k.all { it <= 0 }) report else "$report;k=" + k.joinToString("/") { it.coerceIn(0, 9999).toString() }
 

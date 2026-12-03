@@ -135,16 +135,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   - 4.0.2 — a failed test is not yet a failed line (AutoCalm has the field's figures: three moves in four were not one):
  *       · asked again while the phone's own bytes pass: the line in use found no answer in its full window, and in that window
  *         the tunnel handed the phone's apps bytes back (backNow, AutoCalm.carried) — it is asked once more, alone, with the
- *         full window, before the failover's race (silentProbeLocked); it answers: nothing happened. A pull of the line in use
- *         whose bytes stopped while the apps' own went on coming in bulk — nothing having moved since the core started, so that
- *         every open connection is on that line — is not believed either, and is not reported (pullNotBelievedLocked);
+ *         full window, before the failover's race (silentProbeLocked); it answers: nothing happened;
  *       · a line in use that answers stays: the sweep no longer leaves it for a line that answered sooner (sweepLocked);
- *       · nothing is measured in the dark: a measurement or a pull the phone slept under (the clock that runs through a sleep
- *         ahead of the awake clock), or made while the system holds apps back (Doze, the app not exempt), is none — an empty
- *         answer, which every caller already takes as "nothing measured" (measureOnce, pullLocked); while the system still
- *         holds the app the tick does nothing more, and awake again the line in use is asked first (darkSeen). A second look
- *         that was no look leaves the first one's verdict standing;
- *       · each has its bit in `calm` (8, 16, 32), and what they did rides to the box in the report's `k` (calmK);
+ *       · each has its bit in `calm` (8, 16), and what they did rides to the box in the report's `k` (calmK);
  *       · the report's `on`: the tunnel says by its own beat that it is up (PREF_ETHA_TUNNEL_BEAT) — the app's own active
  *         network is never the VPN, its package being left out of the tunnel, so every report since 3.0.2 had said 0.
  *
@@ -259,14 +252,11 @@ class EthaAuto(
     @Volatile private var expired = false                        // the box said the subscription ended: nothing to look for until a fetch answers again
     private val recentCurrent = ArrayDeque<Pair<Long, Long>>()   // the line in use's last good readings (ms, mono): the chip shows the best within STEADY_WINDOW_MS (2.1.3)
     private var deadPulledFor: Hint? = null                      // the advice the line in use was last judged against (once per advice)
-    // 4.0.2 — what the report's `k` carries to the box until a fetch has taken it (under the mutex): [0] tests and pulls of the line
-    // in use not believed at once because the phone's own bytes were passing, [1] of them the times the line stayed, [2] sweeps in
-    // which the line in use answered and stayed, [3] measurements and pulls that were none because they were taken in the dark
-    private val calmK = IntArray(4)
-    private var reportedK = IntArray(4)                          // …as the stored report header carries them
-    @Volatile private var darkSeen = false                       // 4.0.2: a measurement was taken in the dark and thrown away — awake again, the line in use is asked first
-    @Volatile private var started = false                        // 4.0.2: start() has made its own choice of line; whatever moves after is a move
-    @Volatile private var movedSinceStart = false                // 4.0.2: new connections have changed line since the core started — bytes that come back may belong to a line that was left
+    // 4.0.2 — what the report's `k` carries to the box until a fetch has taken it (under the mutex): [0] failed tests of the line in
+    // use asked again because the phone's own bytes were passing, [1] of them the times the line answered and stayed, [2] sweeps in
+    // which the line in use answered and stayed
+    private val calmK = IntArray(3)
+    private var reportedK = IntArray(3)                          // …as the stored report header carries them
     private var lastBeatAt = -1_000_000L                         // 4.0.2: when the tunnel last said it is up (PREF_ETHA_TUNNEL_BEAT, the report's `on`)
     private val subscriptionId = MmkvManager.decodeServerConfig(start)?.subscriptionId.orEmpty()
     private val ours = EthaSubscription.isSubLink(MmkvManager.decodeSubscription(subscriptionId)?.url)   // our own link: its answers are signed
@@ -297,7 +287,6 @@ class EthaAuto(
             }
         }
         startedAt = mono(); lastPassAt = startedAt
-        started = true                                           // 4.0.2: from here on a change of line is a move (the pulls ask whether every open connection is on the line in use)
         beat(startedAt)
         stallQuietUntil = startedAt + STALL_AFTER_SWITCH_MS       // 3.1.1: a tunnel's first seconds are no measure — every app dials at once, and nothing has answered yet
         schedule.start(startedAt, order(), START_DELAY_MS)   // the first probe two seconds on, when the tunnel has settled (2.1.1)
@@ -522,16 +511,6 @@ class EthaAuto(
             if (!AutoPolicy.current().linesWait) { applyLinesLocked("the box says nothing is to wait"); return }
         }
         if (searching && !searchSaid && stateNow() != "ok") announceState()   // 4.0.0: the search has lasted: the screen is told now
-        // 4.0.2 — nothing is measured in the dark. A measurement was thrown away (the phone slept under it, or the system was
-        // holding the app back): while the system still holds it this tick does nothing more — no probe, no look, no call; a
-        // verdict held from before stays held. Awake again, the line in use is asked first: that probe stands in for whatever
-        // was dropped (the iPhone does the same after a sleep; not inside a network change's settle, whose pass asks it anyway)
-        if (darkSeen) {
-            if (heldBack()) return
-            darkSeen = false
-            val settling = schedule.lastNetworkAt?.let { now - it < NETWORK_SETTLE_MS } ?: false
-            if (!searching && !settling && schedule.nextProbeAt != null) schedule.wake(now)
-        }
         // 4.0.0 — nothing answers is looked at twice: the second look. A tick that comes long after the last one (the phone slept)
         // does not take it in its first second: the radio wakes with the phone, so the look comes SECOND_LOOK_MS after the wake
         // (the iPhone's review found the same question there: a verdict held across a sleep is kept, and looked at after the wake)
@@ -776,7 +755,7 @@ class EthaAuto(
             calmK[0] += 1
             LogUtil.i(AppConfig.TAG, "Auto: ${nameOf(guid)} gave no answer while ${backBytes / 1024} kB came back for the phone's own apps: asked once more before anything is built on it")
             val again = measureOnce(listOf(cur), 1, if (schedule.fallback) AppConfig.ETHA_PROBE_FALLBACK_URL else AppConfig.ETHA_PROBE_URL, policy.probeTimeoutMs)
-            if (again.isEmpty()) return                           // no measurement (the core restarting, the phone asleep under it): nothing is built on the first one either
+            if (again.isEmpty()) return                           // no measurement at all (the core restarting): nothing is built on the first one either
             if (answers(again, guid)) {
                 record(again, listOf(cur), condemn = false)      // its answer is kept, and the failure the first probe left on it is gone
                 calmK[1] += 1
@@ -967,13 +946,7 @@ class EthaAuto(
         if (beside != null) Thread(beside, "etha-sweep-fallback").start()
         val out = measureOnce(all, all.size, if (onFallback) AppConfig.ETHA_PROBE_FALLBACK_URL else AppConfig.ETHA_PROBE_URL, timeout)
         val fb: Map<String, Long> = try { beside?.get() ?: emptyMap() } catch (_: Exception) { emptyMap() }
-        if (out.isEmpty()) {                                     // no measurement at all (the core restarting; 4.0.2: taken in the dark)
-            // 4.0.2: a SECOND look that was no look leaves the first one's verdict standing — it is taken again once the phone
-            // is awake, at once: the wait between the two looks has been had (the iPhone's rule since 4.0.0); a first look
-            // that was none is simply none
-            if (secondLook && !searching) { silentAt = mono() - AutoCalm.SECOND_LOOK_MS; silentRearmed = true; silentReason = reason }
-            return
-        }
+        if (out.isEmpty()) return                                // no measurement at all (the core restarting)
         val why = "failover after $reason"
         if (out.values.none { it > 0 } && fb.values.any { it > 0 }) {
             schedule.fallback = true
@@ -1211,24 +1184,11 @@ class EthaAuto(
      *  outright (the core restarting) is no measurement: an empty map, nothing recorded, nothing judged. */
     private fun measureOnce(which: List<Line>, concurrency: Int, url: String, timeoutMs: Long, recordCold: Boolean = true): Map<String, Long> {
         if (stopped) return emptyMap()
-        // 4.0.2 — nothing is measured in the dark (AutoCalm.sleptUnder): while the system holds the app back nothing is asked at
-        // all, and a measurement the phone slept under is thrown away — its time limits ran out on lines that were never really
-        // asked. An empty answer: every caller takes it as "nothing measured", as it does while the core restarts
-        val aware = AutoPolicy.current().sleepAware
-        if (aware && heldBack()) { dark("${which.size} line(s) not measured: the system is holding the app back"); return emptyMap() }
-        val elapsed0 = SystemClock.elapsedRealtime(); val awake0 = SystemClock.uptimeMillis()
         val raw = try {
             controller.measureOutbounds(which.joinToString(",") { it.tag }, url, timeoutMs, concurrency.toLong())
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Auto: the measurement failed", e)
             return emptyMap()
-        }
-        if (aware) {
-            val elapsed = SystemClock.elapsedRealtime() - elapsed0; val awake = SystemClock.uptimeMillis() - awake0
-            if (AutoCalm.sleptUnder(elapsed, awake, heldAtStart = false, heldAtEnd = heldBack())) {
-                dark("the phone slept under a measurement of ${which.size} line(s) (${(elapsed - awake) / 1000} s of it): nothing is read from it")
-                return emptyMap()
-            }
         }
         val byTag = which.associateBy { it.tag }
         val out = HashMap<String, Long>()
@@ -1242,23 +1202,6 @@ class EthaAuto(
         }
         if (raw.isNotEmpty()) for (line in which) if (line.guid !in out) out[line.guid] = -1L   // a line the core did not report did not answer
         return out
-    }
-
-    /** The system is holding this app back — Doze, and the app not exempt from it: no network for it then, whatever its service
-     *  does. false where the system cannot say (4.0.2). */
-    private fun heldBack(): Boolean = try {
-        val pm = service.getSystemService(Context.POWER_SERVICE) as PowerManager
-        pm.isDeviceIdleMode && !pm.isIgnoringBatteryOptimizations(service.packageName)
-    } catch (_: Exception) {
-        false
-    }
-
-    /** A measurement or a pull taken in the dark is none (4.0.2): counted for the report, and remembered so that the line in use
-     *  is asked first once the phone is awake (the tick). */
-    private fun dark(what: String) {
-        synchronized(calmK) { calmK[3] += 1 }                    // (the sweep measures against the fallback target on a thread of its own)
-        darkSeen = true
-        LogUtil.i(AppConfig.TAG, "Auto: $what")
     }
 
     /** Results into the engine, the memory of the network and the app's store; the line in use's number to the chip.
@@ -1309,7 +1252,6 @@ class EthaAuto(
             return false
         }
         current = guid
-        if (started) movedSinceStart = true                      // 4.0.2: what is open stays where it is — from now on bytes that come back may belong to a line that was left
         passRateKbps = 0
         // 3.1.1: what is open stays on the line that was left, and may go on asking it in vain: that is no stall of this one —
         // and the bytes of the last seconds were the old line's, not this one's rate
@@ -1386,26 +1328,12 @@ class EthaAuto(
     private fun pullLocked(line: Line, why: String): EthaReport.Pull? {
         val now = mono()
         if (stopped || !pullAllowed(now)) return null
-        // 4.0.2 — no pull in the dark either: none is made while the system holds the app back, and one the phone slept under
-        // proves nothing (its bytes "stopped" with everything else) — no pull was made, as far as any caller is concerned, and
-        // the hour's budget is not charged for it
-        val aware = AutoPolicy.current().sleepAware
-        if (aware && heldBack()) { dark("no pull of ${nameOf(line.guid)}: the system is holding the app back"); return null }
         synchronized(pullTimes) { pullTimes.addLast(now) }
-        val elapsed0 = SystemClock.elapsedRealtime(); val awake0 = SystemClock.uptimeMillis()
         val raw = try {
             controller.pullVia(line.tag, AppConfig.ETHA_PULL_URL, policy.pullKb.toLong(), policy.pullWinMs, maxOf(policy.stallMs, PULL_IDLE_MIN_MS))
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Auto: the pull failed", e)
             return null
-        }
-        if (aware) {
-            val elapsed = SystemClock.elapsedRealtime() - elapsed0; val awake = SystemClock.uptimeMillis() - awake0
-            if (AutoCalm.sleptUnder(elapsed, awake, heldAtStart = false, heldAtEnd = heldBack())) {
-                synchronized(pullTimes) { pullTimes.remove(now) }
-                dark("the phone slept under the pull of ${nameOf(line.guid)} (${(elapsed - awake) / 1000} s of it): nothing is read from it")
-                return null
-            }
         }
         val (got, ms, end) = parsePull(raw) ?: return null
         val pull = EthaReport.Pull(labels.getValue(line.guid), got.toInt(), policy.pullKb, ms, why, end)
@@ -1448,20 +1376,6 @@ class EthaAuto(
         }
     }
 
-    /** 4.0.2 — a pull of the line in use ([cur]) stopped, or got no answer, while [backBytes] came back for the phone's own apps
-     *  through the tunnel. With nothing moved since the core started every open connection is on that line: bytes in bulk
-     *  (AutoCalm.carriedBulk) are the line carrying, and the pull — one more request on a link that was busy with the phone's
-     *  own — says nothing against it. True: not believed — nothing is held, nothing moves, and the pull is taken out of the
-     *  report (the box reads a pull that carried nothing as a failed line). The box's way back is `calm` without 8. */
-    private fun pullNotBelievedLocked(cur: Line, p: EthaReport.Pull, backBytes: Long): Boolean {
-        if (movedSinceStart || backBytes < 0 || !AutoCalm.carriedBulk(backBytes) || !AutoPolicy.current().askAgain) return false
-        synchronized(pulls) { pulls.remove(p) }
-        lastPull = Triple(cur.guid, mono(), true)
-        calmK[0] += 1; calmK[1] += 1
-        LogUtil.i(AppConfig.TAG, "Auto: the pull of ${nameOf(cur.guid)} stopped while ${backBytes / 1024} kB came back for the phone's own apps through it: it carries, nothing is held against it")
-        return true
-    }
-
     /** Connect: the line the first pass picked is pulled once — a line pulled on its way in (the first pass's correction) is not pulled
      *  again; one that carries nothing is left for the best alternative, which is pulled before the move. */
     private fun connectPullLocked() {
@@ -1470,9 +1384,7 @@ class EthaAuto(
         val cur = byGuid[current] ?: return
         val lp = lastPull
         if (lp != null && lp.first == current && mono() - lp.second < PULL_FRESH_MS) return
-        val back0 = backNow()
         val p = pullLocked(cur, "c") ?: return
-        if (!p.carries && pullNotBelievedLocked(cur, p, backSince(back0))) return
         if (!p.carries) {
             LogUtil.w(AppConfig.TAG, "Auto: ${nameOf(current)} answers but carries nothing right after Connect: leaving it")
             condemn(current)
@@ -1494,7 +1406,7 @@ class EthaAuto(
         if (MmkvManager.decodeSettingsString(AppConfig.PREF_ETHA_LINE_REPORT).isNullOrEmpty()) {   // the fetch spent the header: the pulls it carried are delivered
             synchronized(pulls) { pulls.subList(0, minOf(reportedPulls, pulls.size)).clear() }
             reportedPulls = 0
-            synchronized(calmK) { for (i in calmK.indices) calmK[i] = maxOf(0, calmK[i] - reportedK[i]) }   // 4.0.2: …and so is what the header's `k` said
+            for (i in calmK.indices) calmK[i] = maxOf(0, calmK[i] - reportedK[i])   // 4.0.2: …and so is what the header's `k` said
             reportedK = IntArray(calmK.size)
         }
         if (expired) {
@@ -1516,9 +1428,7 @@ class EthaAuto(
         val cur = byGuid[current] ?: return
         val all = lines.map { labels.getValue(it.guid) }
         if (all.none { it != mine && !health.isDead(it) && it !in advice.dead }) return   // nowhere better to go
-        val back0 = backNow()
         val p = pullLocked(cur, "h") ?: return
-        if (!p.carries && pullNotBelievedLocked(cur, p, backSince(back0))) return
         if (!p.carries) {
             LogUtil.w(AppConfig.TAG, "Auto: the box calls ${nameOf(current)} dead on this network and it carries nothing: leaving it")
             condemn(current)
@@ -1638,7 +1548,7 @@ class EthaAuto(
         if (header != null) {
             // the network: gone by the service's word, else as the system says at this moment (null where it cannot say: the key is left out)
             val net = if (netGone) false else EthaNetwork.underlying(service)
-            val k = synchronized(calmK) { calmK.clone() }         // 4.0.2: what the new rules did since a fetch last carried a report
+            val k = calmK.clone()                                 // 4.0.2: what the new rules did since a fetch last carried a report
             MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINE_REPORT, EthaReport.withPhone(EthaReport.withCalm(header, k), net, phoneState()))
             synchronized(probedSinceReport) { probedSinceReport.clear() }
             reportedPulls = pulled.size                           // the header is replaced at every pass end: the pulls stay until a fetch has carried one (fetchedLocked)

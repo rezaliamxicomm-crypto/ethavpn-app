@@ -114,15 +114,15 @@ class EthaReportTest {
     fun theReportCarriesWhatTheNewRulesDid() {
         val r = "v=1;t=1700000000;trig=auto;use=FRA2;sw=0;l=FRA2:120"
         // nothing done: nothing added (a box that does not know the key sees the report it always saw)
-        assertEquals(r, EthaReport.withCalm(r, intArrayOf(0, 0, 0, 0)))
-        assertEquals("$r;k=3/2/1/0", EthaReport.withCalm(r, intArrayOf(3, 2, 1, 0)))
-        assertEquals("$r;k=0/0/0/4", EthaReport.withCalm(r, intArrayOf(0, 0, 0, 4)))
-        assertEquals("$r;k=9999/0/1/0", EthaReport.withCalm(r, intArrayOf(123456, -2, 1, 0)))   // bounded, never negative
-        assertEquals("", EthaReport.withCalm("", intArrayOf(1, 1, 1, 1)))                       // no report stays none
+        assertEquals(r, EthaReport.withCalm(r, intArrayOf(0, 0, 0)))
+        assertEquals("$r;k=3/2/1", EthaReport.withCalm(r, intArrayOf(3, 2, 1)))
+        assertEquals("$r;k=0/0/4", EthaReport.withCalm(r, intArrayOf(0, 0, 4)))
+        assertEquals("$r;k=9999/0/1", EthaReport.withCalm(r, intArrayOf(123456, -2, 1)))        // bounded, never negative
+        assertEquals("", EthaReport.withCalm("", intArrayOf(1, 1, 1)))                          // no report stays none
         // the phone's own state and the VPN's follow it as before
-        assertEquals("$r;k=1/1/0/0;net=1;scr=1;pw=0;on=1", EthaReport.withVpn(EthaReport.withPhone(EthaReport.withCalm(r, intArrayOf(1, 1, 0, 0)), true, "scr=1;pw=0"), true))
+        assertEquals("$r;k=1/1/0;net=1;scr=1;pw=0;on=1", EthaReport.withVpn(EthaReport.withPhone(EthaReport.withCalm(r, intArrayOf(1, 1, 0)), true, "scr=1;pw=0"), true))
         // …and a kept report told that the network has gone keeps its `k`
-        assertEquals("$r;k=1/1/0/0;net=0;scr=1;pw=0", EthaReport.netGone("$r;k=1/1/0/0;net=1;scr=1;pw=0"))
+        assertEquals("$r;k=1/1/0;net=0;scr=1;pw=0", EthaReport.netGone("$r;k=1/1/0;net=1;scr=1;pw=0"))
     }
 
     @Test

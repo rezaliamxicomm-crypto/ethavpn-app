@@ -8,7 +8,7 @@ import com.v2ray.ang.AppConfig
  * never in bursts, and holds the balancer to the best, so a change of line moves new connections only and cuts nothing
  * that is open. The numbers here are the policy's defaults; the service's header X-Etha-Auto ("round=180,failed=900,
  * idle=600,margin=15,floor=25,stall=4,timeout=5,conc=8,fresh=600,search=60,sfetch=300,pace=1,cur=30,jitter=10,dwell=90,
- * persist=2,cap=7200,warm=20,fover=1500,pull=128,pullcap=6,pullwin=15,alarm=0,calm=63,stallrate=16") replaces any of them on the next fetch, so they change without a release.
+ * persist=2,cap=7200,warm=20,fover=1500,pull=128,pullcap=6,pullwin=15,alarm=0,calm=31,stallrate=16") replaces any of them on the next fetch, so they change without a release.
  */
 data class AutoPolicy(
     /** every line measured once in this long, one probe at a time (the trickle), while the radio is warm or the app on screen */
@@ -71,11 +71,11 @@ data class AutoPolicy(
      *  quiet moment (off: the core restarts on them at once). 7, the default: all three; 0: the engine keeps its line as 3.1.1
      *  did with its alarm off. Nothing here can be proved before phones run it — so each rule can be taken back from the box
      *  within the hour, without a release (`calm=<n>`; read again at each decision, so it reaches a tunnel that stays up).
-     *  4.0.2 — three more: 8 a failed test of the line in use is asked again while the phone's own bytes pass, 16 a line in
-     *  use that answers stays (it is not left for one that answered sooner), 32 a measurement the phone slept under is no
-     *  measurement. 63, the default: all six. A box that knows the key up to 7 only (as it did when 4.0.2 was built) takes
-     *  the three new ones back together by sending `calm=7`, which is 4.0.0's and 4.0.1's own default. */
-    val calm: Int = 63,
+     *  4.0.2 — two more: 8 a failed test of the line in use is asked again while the phone's own bytes pass, 16 a line in
+     *  use that answers stays (it is not left for one that answered sooner). 31, the default: all five. A box that knows
+     *  the key up to 7 only (as it did when 4.0.2 was built) takes the two new ones back together by sending `calm=7`,
+     *  which is 4.0.0's and 4.0.1's own default — and those two versions read any number above 7 as 7. */
+    val calm: Int = 31,
     /** the slowest uplink the stall detector reckons with, kB a second (3.1.1): what the phone still holds gets this long to
      *  leave before its silence counts — 16 is 128 kbit/s. Lower: fewer alarms on slow uplinks, a dead line that was handed
      *  much is found later; higher: the other way. Nobody has measured the fleet's uplinks: the box can move it. */
@@ -102,8 +102,6 @@ data class AutoPolicy(
     val askAgain: Boolean get() = (calm and 8) != 0
     /** `calm` 16 (4.0.2): a line in use that answers stays — the sweep does not leave it for one that answered sooner. */
     val answeringStays: Boolean get() = (calm and 16) != 0
-    /** `calm` 32 (4.0.2): a measurement the phone slept under is no measurement (AutoCalm.sleptUnder). */
-    val sleepAware: Boolean get() = (calm and 32) != 0
 
     /**
      * Should new connections move from the line in use (its last time, -1 failed, 0 not measured) to the best line
@@ -238,7 +236,7 @@ data class AutoPolicy(
                     "pullcap" -> p = p.copy(pullCapPerHour = v.coerceIn(0, 60))
                     "pullwin" -> p = p.copy(pullWinSec = v.coerceIn(5, 60))
                     "alarm" -> p = p.copy(alarmOn = v.coerceIn(0, 1))       // 4.0.0; `stallon` is 3.1.x's and is not read
-                    "calm" -> p = p.copy(calm = v.coerceIn(0, 63))          // 4.0.0: the box's way back for the line-keeping rules (4.0.2: six of them)
+                    "calm" -> p = p.copy(calm = v.coerceIn(0, 31))          // 4.0.0: the box's way back for the line-keeping rules (4.0.2: five of them)
                     "stallrate" -> p = p.copy(stallRateKb = v.coerceIn(4, 1024))
                 }
             }
