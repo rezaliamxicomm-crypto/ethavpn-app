@@ -32,6 +32,8 @@ TEST=$(ls V2rayNG/app/build/outputs/apk/androidTest/direct/debug/*.apk | head -1
 # both classes in one run (3.1.0: the Home screen — the Update button, the menu button, Refetch — beside the Servers sheet)
 adb shell am instrument -w -e class com.v2ray.ang.ServersSheetTest,com.v2ray.ang.HomeScreenTest,com.v2ray.ang.CodeScreensTest "$PKG.test/androidx.test.runner.AndroidJUnitRunner" > "$OUT/1-instrument.txt" 2>&1
 cat "$OUT/0-device.txt" "$OUT/1-instrument.txt"
+# a crash of the app under a test, with its stack: the system's own crash buffer (empty when nothing crashed)
+adb logcat -b crash -d 2>/dev/null | tail -n 60 > "$OUT/2-crash.txt"; [ -s "$OUT/2-crash.txt" ] || rm -f "$OUT/2-crash.txt"
 # what the test wrote, out of the app's own storage (a debug build: run-as)
 for f in $(adb shell run-as "$PKG" ls files/sheet-test 2>/dev/null | tr -d '\r'); do
   adb exec-out run-as "$PKG" cat "files/sheet-test/$f" > "$OUT/$f"

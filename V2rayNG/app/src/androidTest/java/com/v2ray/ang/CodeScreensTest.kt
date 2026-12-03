@@ -1,9 +1,13 @@
 package com.v2ray.ang
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -13,6 +17,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.EthaSubscription
@@ -303,5 +309,63 @@ class CodeScreensTest {
             problems.add("the test itself failed: $e")
         }
         report(tag, text, problems, "the newest subscription takes the old one's place, and a code without lines takes nothing")
+    }
+
+    // ---------------------------------------------------------------- the box, with a code already copied (found on 4.0.0, 2026-12-03)
+
+    private fun shell(cmd: String) {
+        try { ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(cmd)).use { it.readBytes() } } catch (_: Throwable) { }
+    }
+
+    /**
+     * The operator's walk on 4.0.0, the step that closed the app: a phone that holds a subscription, Home → the settings, a
+     * code on the clipboard, the row "Add a subscription code". Home opens the box, and the box takes what is copied the
+     * moment it has the screen. It closed itself inside its own window's focus callback, and Android, back from the callback,
+     * went on to use the window it had just lost: the app was killed. Here: the same screens and the same taps — the app is
+     * still there afterwards, and the box is gone.
+     * The take ends in a fetch, so the emulator is off its networks for this test: nothing here asks the network.
+     */
+    @Test
+    fun theBoxTakesACodeThatIsAlreadyCopiedAndTheAppLives() {
+        val tag = "code-box-copied-api${Build.VERSION.SDK_INT}"
+        MmkvManager.encodeSettings(AppConfig.PREF_LANGUAGE, "en")
+        account(made[0], 'a', lines = false)      // held, in its days, without lines: the take ends in a word, not in a Connect (no VPN question on the screen)
+        val text = ArrayList<String>(); val problems = ArrayList<String>()
+        shell("svc wifi disable"); shell("svc data disable")
+        try {
+            SystemClock.sleep(1_500)
+            ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+                SystemClock.sleep(2_000)
+                inst.waitForIdleSync()
+                scenario.onActivity { a -> a.startActivity(Intent(a, EthaSettingsActivity::class.java)) }
+                SystemClock.sleep(2_000)
+                inst.waitForIdleSync()
+                var tapped = false
+                inst.runOnMainSync {
+                    val settings = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<EthaSettingsActivity>().firstOrNull()
+                    if (settings == null) { problems.add("the settings are not on the screen"); return@runOnMainSync }
+                    // copied while a screen of ours has the focus, as the customer copies it in Telegram and comes back
+                    (settings.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("code", "a".repeat(32)))
+                    text.add("A phone that holds a subscription: Home, the settings, a code on the clipboard, the row \"Add a subscription code\" tapped; Android API ${Build.VERSION.SDK_INT}")
+                    settings.findViewById<View>(R.id.layout_code).performClick()
+                    tapped = true
+                }
+                if (tapped) {
+                    SystemClock.sleep(5_000)
+                    inst.waitForIdleSync()
+                    scenario.onActivity { h ->
+                        text.add("   the app is alive and Home is back; the box is ${if (h.linkBox() == null) "gone: it took what was copied" else "still up"}")
+                        if (h.linkBox() != null) problems.add("the box is still up: it did not take the code that was copied")
+                    }
+                    shot(tag)
+                    if (EthaSubscription.find()?.guid != made[0]) problems.add("the phone no longer holds its subscription")
+                }
+            }
+        } catch (e: Throwable) {
+            problems.add("the test itself failed: $e")
+        } finally {
+            shell("svc wifi enable"); shell("svc data enable")
+        }
+        report(tag, text, problems, "the box takes the code that is already copied, closes, and the app goes on")
     }
 }
