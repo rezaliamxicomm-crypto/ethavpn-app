@@ -1,6 +1,7 @@
 package com.v2ray.ang.handler
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -107,6 +108,35 @@ class EthaReportTest {
         assertEquals("", EthaReport.withPhone("", net = false, state = "scr=0;pw=0"))      // no report stays none
         // and the fetch still adds whether the VPN is up, after it
         assertEquals("$r;net=0;scr=0;pw=2;on=1", EthaReport.withVpn(EthaReport.withPhone(r, false, EthaReport.phoneState(false, true, true)), true))
+    }
+
+    @Test
+    fun theReportCarriesWhatTheNewRulesDid() {
+        val r = "v=1;t=1700000000;trig=auto;use=FRA2;sw=0;l=FRA2:120"
+        // nothing done: nothing added (a box that does not know the key sees the report it always saw)
+        assertEquals(r, EthaReport.withCalm(r, intArrayOf(0, 0, 0, 0)))
+        assertEquals("$r;k=3/2/1/0", EthaReport.withCalm(r, intArrayOf(3, 2, 1, 0)))
+        assertEquals("$r;k=0/0/0/4", EthaReport.withCalm(r, intArrayOf(0, 0, 0, 4)))
+        assertEquals("$r;k=9999/0/1/0", EthaReport.withCalm(r, intArrayOf(123456, -2, 1, 0)))   // bounded, never negative
+        assertEquals("", EthaReport.withCalm("", intArrayOf(1, 1, 1, 1)))                       // no report stays none
+        // the phone's own state and the VPN's follow it as before
+        assertEquals("$r;k=1/1/0/0;net=1;scr=1;pw=0;on=1", EthaReport.withVpn(EthaReport.withPhone(EthaReport.withCalm(r, intArrayOf(1, 1, 0, 0)), true, "scr=1;pw=0"), true))
+        // …and a kept report told that the network has gone keeps its `k`
+        assertEquals("$r;k=1/1/0/0;net=0;scr=1;pw=0", EthaReport.netGone("$r;k=1/1/0/0;net=1;scr=1;pw=0"))
+    }
+
+    @Test
+    fun theTunnelSaysByItsOwnBeatThatItIsUp() {
+        val now = 1_800_000_000L
+        assertTrue(EthaReport.tunnelUp(now.toString(), now))
+        assertTrue(EthaReport.tunnelUp((now - 20).toString(), now))                              // the engine beats every twenty seconds
+        assertTrue(EthaReport.tunnelUp((now - EthaReport.BEAT_FRESH_S).toString(), now))
+        assertFalse(EthaReport.tunnelUp((now - EthaReport.BEAT_FRESH_S - 1).toString(), now))    // the engine has not ticked for a minute: not up (or asleep)
+        assertFalse(EthaReport.tunnelUp("", now))                                                // it stopped and took its beat back
+        assertFalse(EthaReport.tunnelUp(null, now))
+        assertFalse(EthaReport.tunnelUp("soon", now))
+        assertTrue(EthaReport.tunnelUp((now + 3).toString(), now))                               // two processes, one clock read a moment apart
+        assertFalse(EthaReport.tunnelUp((now + 3600).toString(), now))                           // a clock set back: an old beat from "the future" says nothing
     }
 
     @Test

@@ -143,18 +143,28 @@ class AutoPolicyTest {
     @Test
     fun theBoxCanTakeBackEachOfThisVersionsRules() {
         // 4.0.0: the line-keeping rules ship on, and the box can take each back by itself (`calm`, a sum: 1 the judge, 2 the second look, 4 the lines that wait)
+        // 4.0.2: three more — 8 a failed test asked again while the phone's own bytes pass, 16 a line in use that answers stays, 32 nothing measured in the dark
         val d = AutoPolicy.DEFAULT
-        assertEquals(7, d.calm); assertTrue(d.judgeSlow); assertTrue(d.lookTwice); assertTrue(d.linesWait)
+        assertEquals(63, d.calm); assertTrue(d.judgeSlow); assertTrue(d.lookTwice); assertTrue(d.linesWait)
+        assertTrue(d.askAgain); assertTrue(d.answeringStays); assertTrue(d.sleepAware)
         val off = AutoPolicy.parse("calm=0")
         assertFalse(off.judgeSlow); assertFalse(off.lookTwice); assertFalse(off.linesWait)
+        assertFalse(off.askAgain); assertFalse(off.answeringStays); assertFalse(off.sleepAware)
+        // the box of the day 4.0.2 was built knows the key up to 7: `calm=7` is 4.0.0's own default, and takes 4.0.2's three back together
+        val as401 = AutoPolicy.parse("calm=7")
+        assertTrue(as401.judgeSlow); assertTrue(as401.lookTwice); assertTrue(as401.linesWait)
+        assertFalse(as401.askAgain); assertFalse(as401.answeringStays); assertFalse(as401.sleepAware)
+        assertTrue(AutoPolicy.parse("calm=15").askAgain); assertFalse(AutoPolicy.parse("calm=15").answeringStays)
+        assertTrue(AutoPolicy.parse("calm=23").answeringStays); assertFalse(AutoPolicy.parse("calm=23").askAgain)
+        assertTrue(AutoPolicy.parse("calm=39").sleepAware); assertFalse(AutoPolicy.parse("calm=39").answeringStays)
         val noWait = AutoPolicy.parse("calm=3")
         assertTrue(noWait.judgeSlow); assertTrue(noWait.lookTwice); assertFalse(noWait.linesWait)
         val onlyWait = AutoPolicy.parse("calm=4")
         assertFalse(onlyWait.judgeSlow); assertFalse(onlyWait.lookTwice); assertTrue(onlyWait.linesWait)
         assertTrue(AutoPolicy.parse("calm=2").lookTwice); assertFalse(AutoPolicy.parse("calm=2").judgeSlow)
-        assertEquals(7, AutoPolicy.parse("calm=99").calm); assertEquals(0, AutoPolicy.parse("calm=-3").calm); assertEquals(7, AutoPolicy.parse("calm=x").calm)
+        assertEquals(63, AutoPolicy.parse("calm=99").calm); assertEquals(0, AutoPolicy.parse("calm=-3").calm); assertEquals(63, AutoPolicy.parse("calm=x").calm)
         // the row the box sends today names no `calm`: everything is in force
-        assertEquals(7, AutoPolicy.parse("search=15,sfetch=60,stall=3,timeout=4,stallon=0").calm)
+        assertEquals(63, AutoPolicy.parse("search=15,sfetch=60,stall=3,timeout=4,stallon=0").calm)
     }
 
     @Test

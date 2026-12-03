@@ -1,3 +1,5 @@
+4.0.2: SkyRay changes its line less often, and only when the line has really failed. When a test of your line gets no answer while your apps are still receiving data through it, the app now tests the line once more before it does anything; a line that answers is no longer left for one that answered a little sooner; and a test made while the phone was asleep no longer counts against a line. On Android the report sent with a refresh now says correctly whether the VPN was on.
+
 4.0.1: two fixes. SkyRay no longer closes when you add a subscription code from Settings with the code already copied. And when you reopen the app while connected, it shows your connection at once instead of "Connecting…".
 
 4.0.0: a steadier connection — SkyRay now holds on to its line instead of changing it at every slow moment, and takes new lines from the server only while the phone is idle, not in the middle of what you are doing. You can also add or change your subscription from Settings.

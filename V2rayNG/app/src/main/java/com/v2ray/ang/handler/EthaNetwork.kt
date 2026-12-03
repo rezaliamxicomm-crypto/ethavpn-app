@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.telephony.TelephonyManager
+import com.v2ray.ang.AppConfig
 
 /** A short name for the network the phone is on, to remember which fetch way answered there: "cell:43235", "wifi", "other".
  *  [network]: the network to name — the one under the tunnel while it is up; with the tunnel up the active network is the
@@ -26,11 +27,14 @@ object EthaNetwork {
         "other"
     }
 
-    /** Whether a VPN is the phone's active network now (3.0.2, for the report's `on`): ours when one is — Android runs one VPN
-     *  at a time. Read from the system, so it holds in the app's process and in the service's alike. */
+    /** Whether our VPN is up now (3.0.2, for the report's `on`). 4.0.2: by the tunnel's own word — its engine writes a beat while
+     *  it ticks and takes it back when it stops (EthaReport.tunnelUp), read from the store, so it holds in the app's process and
+     *  in the service's alike. Until 4.0.1 this asked the system whether the app's ACTIVE network is a VPN: it never is — the
+     *  app's own package is left out of the tunnel (CoreVpnService) — and every Android report said `on=0`. (A profile Auto does
+     *  not run for — no subscription of ours — writes no beat and sends no report either.) */
+    @Suppress("UNUSED_PARAMETER")
     fun vpnUp(context: Context): Boolean = try {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        EthaReport.tunnelUp(MmkvManager.decodeSettingsString(AppConfig.PREF_ETHA_TUNNEL_BEAT), System.currentTimeMillis() / 1000)
     } catch (_: Exception) {
         false
     }

@@ -70,6 +70,26 @@ object EthaReport {
      *  cannot tell a phone that is cut from one that was put away. The box ignores a key it does not know. Empty stays empty. */
     fun withVpn(report: String, vpnUp: Boolean): String = if (report.isEmpty()) "" else "$report;on=${if (vpnUp) 1 else 0}"
 
+    /** A beat this old still says "up": the engine writes one every twenty seconds while it ticks (4.0.2). */
+    const val BEAT_FRESH_S = 60L
+
+    /** Pure (4.0.2): is the tunnel up, by its own word? [beat]: the stored text — the wall clock's second when the tunnel's
+     *  engine last ticked, "" once it stopped (AppConfig.PREF_ETHA_TUNNEL_BEAT). The report's `on` was read from the app's
+     *  active network until 4.0.1, which is never the VPN: the app's own package is left out of the tunnel, so every Android
+     *  report said 0. A phone asleep does not tick: a fetch in the very second it wakes may still read an old beat. */
+    fun tunnelUp(beat: String?, nowSec: Long): Boolean {
+        val at = beat?.trim()?.toLongOrNull() ?: return false
+        return nowSec - at in -5L..BEAT_FRESH_S
+    }
+
+    /** The report with what 4.0.2's rules did since a fetch last carried one — `;k=<asked>/<stayed>/<answering>/<dark>`: tests
+     *  and pulls of the line in use not believed at once because the phone's own bytes were passing; of them the times the line
+     *  stayed; sweeps in which the line in use answered and stayed; measurements that were none because they were taken in the
+     *  dark. Moves that never happened leave no other trace: without this the box could not tell whether the rules do anything.
+     *  Nothing done: nothing added. The box ignores a key it does not know. Empty stays empty. */
+    fun withCalm(report: String, k: IntArray): String =
+        if (report.isEmpty() || k.all { it <= 0 }) report else "$report;k=" + k.joinToString("/") { it.coerceIn(0, 9999).toString() }
+
     /** Pure (3.1.1): the phone's state for a report — `scr` 1 with the screen on, `pw` 1 under the battery saver and 2 in Doze
      *  (the system holding apps back), 0 otherwise. */
     fun phoneState(screenOn: Boolean, saver: Boolean, doze: Boolean): String = "scr=${if (screenOn) 1 else 0};pw=${if (doze) 2 else if (saver) 1 else 0}"
