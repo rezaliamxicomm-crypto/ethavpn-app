@@ -195,6 +195,12 @@ class HomeActivity : HelperBaseActivity() {
             rateOnLatency = running && connecting && !Exits.updateDue()   // the customer's own Connect, not the state found on opening — and no rating ask over the update screen
             connecting = false
             if (running) { downSince = 0L; restarting = false } else if (downSince == 0L) downSince = SystemClock.elapsedRealtime()
+            // A screen opened onto a VPN that is already up asks for the line's number the moment it learns the VPN is up. Its
+            // first ask (onResume) comes before that word has arrived and is not sent, and the next is ten seconds later: until
+            // then the button was green and the chip said "Connecting…" over a tunnel that had been up all along (the operator,
+            // 2026-12-03; so since 2.1.0). After the customer's own Connect the engine still answers nothing before its first
+            // reading, so the chip keeps saying "Connecting…" there.
+            if (running) MessageUtil.sendMsg2Service(this, AppConfig.MSG_ETHA_WATCH, "")
             maybeShowUpdate()                       // 3.1.1: the update screen follows the VPN's state, and is back after a connect made past it
             if (!running) {
                 searching = false; outage = false; expired = false; testing = false; latencyMs = 0L; latencyAt = 0L; outcome = 0
