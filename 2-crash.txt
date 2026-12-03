@@ -1,0 +1,15 @@
+--------- beginning of crash
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: FATAL EXCEPTION: main
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: Process: com.allion.skyray, PID: 3077
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method 'android.view.ViewGroup$LayoutParams android.view.View.getLayoutParams()' on a null object reference
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: 	at android.view.ViewRootImpl.handleWindowFocusChanged(ViewRootImpl.java:4787)
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: 	at android.view.ViewRootImpl.-$$Nest$mhandleWindowFocusChanged(Unknown Source:0)
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: 	at android.view.ViewRootImpl$ViewRootHandler.handleMessageImpl(ViewRootImpl.java:7016)
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: 	at android.view.ViewRootImpl$ViewRootHandler.handleMessage(ViewRootImpl.java:6926)
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:110)
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:248)
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:338)
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:9067)
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:593)
+12-03 01:23:30.939  3077  3077 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:932)
