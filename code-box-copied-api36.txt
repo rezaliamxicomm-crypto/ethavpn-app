@@ -1,0 +1,4 @@
+A phone that holds a subscription: Home, the settings, a code on the clipboard, the row "Add a subscription code" tapped; Android API 36
+   the app is alive and Home is back; the box is gone: it took what was copied
+RESULT: FAILED
+   the test itself failed: java.lang.NullPointerException: Current state was null unexpectedly. Last stage = STARTED
