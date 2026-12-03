@@ -675,8 +675,14 @@ class HomeActivity : HelperBaseActivity() {
             }
             // the box stays open behind Telegram: back with the link copied, it is taken by itself
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { Utils.openUri(this, AppConfig.ETHA_LINK_URL) }
+            // The take is posted, never made inside the callback: closing the box there takes its window away under Android's
+            // hands — back from the callback ViewRootImpl goes on to use the view it has just lost, and the app is killed. Seen
+            // on 4.0.0 (2026-12-03) the moment the settings' row opened the box with a code already copied; the way back from
+            // Telegram with a code copied goes through the same callback (since 1.3.5).
             dialog.window?.decorView?.viewTreeObserver?.addOnWindowFocusChangeListener { hasFocus ->
-                if (hasFocus && dialog.isShowing) EthaSubscription.extractSubLink(clipboardText())?.let { useLink(it) }
+                if (hasFocus && dialog.isShowing) input.post {
+                    if (dialog.isShowing) EthaSubscription.extractSubLink(clipboardText())?.let { useLink(it) }
+                }
             }
         }
         dialog.show()
