@@ -794,12 +794,13 @@ class EthaAuto(
         val cur = byGuid[guid] ?: return null
         if (backBytes < 0 || !AutoCalm.carried(backBytes) || askedAgain == guid || pullFailedNow(guid) || !AutoPolicy.current().askAgain) return null
         askedAgain = guid
-        calmK[0] += 1
         LogUtil.i(AppConfig.TAG, "Auto: ${nameOf(guid)} gave no answer while ${backBytes / 1024} kB came back through the tunnel: asked once more before anything is built on it")
         val again = measureOnce(listOf(cur), 1, if (schedule.fallback) AppConfig.ETHA_PROBE_FALLBACK_URL else AppConfig.ETHA_PROBE_URL, policy.probeTimeoutMs)
+        if (again.isEmpty() || guid != current) return null       // no measurement at all (the core restarting): the first test stands, and no question is counted
+        calmK[0] += 1                                             // counted when it was really asked
         val ms = again[guid] ?: -1L
-        if (ms <= 0 || guid != current) {
-            if (again.isNotEmpty()) LogUtil.w(AppConfig.TAG, "Auto: ${nameOf(guid)} is silent a second time")
+        if (ms <= 0) {
+            LogUtil.w(AppConfig.TAG, "Auto: ${nameOf(guid)} is silent a second time")
             return null
         }
         calmK[1] += 1
@@ -1226,6 +1227,7 @@ class EthaAuto(
      *  outright (the core restarting) is no measurement: an empty map, nothing recorded, nothing judged. */
     private fun measureOnce(which: List<Line>, concurrency: Int, url: String, timeoutMs: Long, recordCold: Boolean = true): Map<String, Long> {
         if (stopped) return emptyMap()
+        beatIfDue()
         val raw = try {
             controller.measureOutbounds(which.joinToString(",") { it.tag }, url, timeoutMs, concurrency.toLong())
         } catch (e: Exception) {
@@ -1378,6 +1380,7 @@ class EthaAuto(
     private fun pullLocked(line: Line, why: String): EthaReport.Pull? {
         val now = mono()
         if (stopped || !pullAllowed(now)) return null
+        beatIfDue()
         synchronized(pullTimes) { pullTimes.addLast(now) }
         val raw = try {
             controller.pullVia(line.tag, AppConfig.ETHA_PULL_URL, policy.pullKb.toLong(), policy.pullWinMs, maxOf(policy.stallMs, PULL_IDLE_MIN_MS))
@@ -1781,12 +1784,15 @@ class EthaAuto(
      *  tick: by the wall clock a fetch in the second a phone wakes found an old beat and said the VPN was off; this clock
      *  stands still together with the engine. With it the boot's number (EthaNetwork.bootCount): the awake clock begins again
      *  at a reboot, and an old beat would read as fresh once it had caught up. Written by the tick — and whenever the engine
-     *  writes a report or asks for a fetch: one step of a failover can hold the tick for longer than a beat is believed. */
+     *  writes a report or asks for a fetch, and before every measurement and pull when the last one is BEAT_MS old
+     *  (beatIfDue): one step of a failover can hold the tick for longer than a beat is believed. */
     private fun beat(now: Long) {
         if (stopped) return
         lastBeatAt = now
         try { MmkvManager.encodeSettings(AppConfig.PREF_ETHA_TUNNEL_BEAT, EthaReport.beat(boot, SystemClock.uptimeMillis())) } catch (_: Exception) { }
     }
+
+    private fun beatIfDue() { val now = mono(); if (now - lastBeatAt >= BEAT_MS) beat(now) }
 
     private fun nameOf(guid: String) = remarks[guid] ?: guid
     private fun mono() = SystemClock.elapsedRealtime()
