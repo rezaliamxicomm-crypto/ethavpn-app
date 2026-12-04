@@ -1,0 +1,3 @@
+A phone that holds a subscription: Home, the settings, a code on the clipboard, the row "Add a subscription code" tapped; Android API 29
+   the app is alive and Home is back; the box is gone: it took what was copied
+RESULT: the box takes the code that is already copied, closes, and the app goes on
