@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import android.telephony.TelephonyManager
 import com.v2ray.ang.AppConfig
 
@@ -34,7 +35,7 @@ object EthaNetwork {
      *  not run for — no subscription of ours — writes no beat and sends no report either.) */
     @Suppress("UNUSED_PARAMETER")
     fun vpnUp(context: Context): Boolean = try {
-        EthaReport.tunnelUp(MmkvManager.decodeSettingsString(AppConfig.PREF_ETHA_TUNNEL_BEAT), System.currentTimeMillis() / 1000)
+        EthaReport.tunnelUp(MmkvManager.decodeSettingsString(AppConfig.PREF_ETHA_TUNNEL_BEAT), SystemClock.uptimeMillis())
     } catch (_: Exception) {
         false
     }

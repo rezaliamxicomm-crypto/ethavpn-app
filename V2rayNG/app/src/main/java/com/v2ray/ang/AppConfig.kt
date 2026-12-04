@@ -228,7 +228,7 @@ object AppConfig {
     const val PREF_ETHA_DELETED_LINK = "pref_etha_deleted_link"   // "Delete account" removed it: never imported from the clipboard by itself again
     const val PREF_ETHA_LINK_HOPS = "pref_etha_link_hops"       // the service's last X-Etha-Link-Hops: where the link hop inside Iran is
     const val PREF_ETHA_LINE_REPORT = "pref_etha_line_report"   // Auto's latest report (EthaReport), sent on the next fetch and cleared
-    const val PREF_ETHA_TUNNEL_BEAT = "pref_etha_tunnel_beat"   // 4.0.2: the wall clock's second when the tunnel's engine last ticked, "" once it stopped — the report's `on` (EthaReport.tunnelUp)
+    const val PREF_ETHA_TUNNEL_BEAT = "pref_etha_tunnel_beat"   // 4.0.2: the awake clock's reading (ms) when the tunnel's engine last ticked, "" once it stopped — the report's `on` (EthaReport.tunnelUp)
     const val PREF_ETHA_FETCH_WAY = "pref_etha_fetch_way:"      // + a network signature: which fetch way answered there last (EthaLinkFetch)
     const val PREF_ETHA_LINES_FP = "pref_etha_lines_fp"         // the fingerprint of the line set the last fetch stored (EthaReport.fingerprint)
     const val PREF_ETHA_LINES_CHANGED = "pref_etha_lines_changed"   // true after a fetch changed the line set or the phone's country (3.0.1): the running core must be restarted
