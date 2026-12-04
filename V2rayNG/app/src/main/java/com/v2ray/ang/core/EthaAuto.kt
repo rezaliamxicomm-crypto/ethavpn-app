@@ -265,6 +265,7 @@ class EthaAuto(
     private var calmSince = 0L
     private var askedAgain: String? = null                       // 4.0.2: the line that has had its second question in this run of failures (askAgainLocked) — an answer of it, a move or another network ends the run
     private var lastBeatAt = -1_000_000L                         // 4.0.2: when the tunnel last said it is up (PREF_ETHA_TUNNEL_BEAT, the report's `on`)
+    private val boot: Int by lazy { EthaNetwork.bootCount(service) }   // 4.0.2: which boot the beat's awake clock belongs to
     private val subscriptionId = MmkvManager.decodeServerConfig(start)?.subscriptionId.orEmpty()
     private val ours = EthaSubscription.isSubLink(MmkvManager.decodeSubscription(subscriptionId)?.url)   // our own link: its answers are signed
 
@@ -692,9 +693,10 @@ class EthaAuto(
         }
         if (out.isEmpty()) { schedule.probed(mono(), which.map { it.guid }, policy, Math.random(), activeCount(due)); return }   // no measurement at all (the core restarting)
         // 4.0.2 — the line in use found no answer in its full window: asked again first, before the failure is recorded, shown on
-        // the chip, reported or decided on. (Not in the first pass: its window is the short one, and its one correction of the
-        // start is its own rule.)
-        if (!first && which.any { it.guid == current } && (out[current] ?: -1L) < 0)
+        // the chip, reported or decided on. Not in the first pass (its window is the short one, and its one correction of the
+        // start is its own rule), and not in the scout's step (that probe asks a target known to be down: it says nothing of the
+        // line, and the question — which goes to the fallback — would count an answer that was never in doubt).
+        if (!first && !scout && which.any { it.guid == current } && (out[current] ?: -1L) < 0)
             askAgainLocked(current, backBytes)?.let { out = out + (current to it) }
         record(out, which)
         probesThisPass += which.size
@@ -707,9 +709,11 @@ class EthaAuto(
         // failed test of a line in use that happened to be the pass's last — seldom, by the look of it: a round takes the lines
         // known good first, and of the 733 round-end reports that reached the box in the four days before this was written none
         // showed such a move (a sample: a round's report reaches the box only when a fetch comes before the next round's).
-        val silent = which.any { it.guid == current } && (out[current] ?: -1L) < 0
-        if (passEnd) passEnded(first, steady = !silent)
-        if (silent) {
+        val failed = which.any { it.guid == current } && (out[current] ?: -1L) < 0
+        if (passEnd) passEnded(first, steady = !failed)
+        // read again after the pass's end, as it always was: where the pass's end moved new connections (the first pass's connect
+        // pull, a steady decision), it is the line just taken that this step is asked about
+        if (which.any { it.guid == current } && (out[current] ?: -1L) < 0) {
             LogUtil.w(AppConfig.TAG, "Auto: ${nameOf(current)} did not answer its probe")
             failoverLocked("probe")
             return
@@ -747,7 +751,10 @@ class EthaAuto(
             LogUtil.i(AppConfig.TAG, "Auto: ${nameOf(current)} gave no answer right after Connect; once more in a second")
             return
         }
-        if ((out[line.guid] ?: -1L) < 0) askAgainLocked(line.guid, backBytes)?.let { out = out + (line.guid to it) }   // 4.0.2: asked again first, before the failure is recorded or shown
+        // 4.0.2: asked again first, before the failure is recorded or shown — not while the first pass runs (after Connect, a
+        // network change, a wake on an old picture): a start on a dead line is to be left as fast as it always was
+        if ((out[line.guid] ?: -1L) < 0 && schedule.phase != AutoSchedule.Phase.FIRST)
+            askAgainLocked(line.guid, backBytes)?.let { out = out + (line.guid to it) }
         record(out, listOf(line))
         if ((out[line.guid] ?: -1L) < 0) {
             LogUtil.w(AppConfig.TAG, "Auto: ${nameOf(current)} did not answer its probe")
@@ -755,11 +762,12 @@ class EthaAuto(
         }
     }
 
-    /** What the tunnel has handed back to the phone's apps so far — TCP and UDP payload as the tunnel counts it; the engine's
-     *  own requests do not pass the tunnel and are not in it. Everything the tunnel carries is: also what the routing sends past
-     *  the lines (Iranian sites and addresses, the local network) and what still comes on connections opened on a line that was
-     *  left earlier. -1 where there is no tunnel to ask (4.0.2). */
-    private fun backNow(): Long = if (hevTun) (TProxyService.payload()?.let { it[1] + it[3] } ?: -1L) else -1L
+    /** What the tunnel has handed back to the phone's apps so far — the sessions' TCP payload as the tunnel counts it (the same
+     *  reading as the iPhone's; UDP is left out: name answers alone would open the question); the engine's own requests do not
+     *  pass the tunnel and are not in it. Everything the tunnel carries is: also what the routing sends past the lines (Iranian
+     *  sites and addresses, the local network) and what still comes on connections opened on a line that was left earlier.
+     *  -1 where there is no tunnel to ask (then nothing is ever asked again) (4.0.2). */
+    private fun backNow(): Long = if (hevTun) (TProxyService.payload()?.get(1) ?: -1L) else -1L
 
     /** …and how much of it since [before] (a reading of backNow); -1 when either reading is missing or the counters began again. */
     private fun backSince(before: Long): Long {
@@ -775,7 +783,7 @@ class EthaAuto(
      *  null: it stayed silent, or nothing could be measured, or it was not asked — too few bytes, the box says no (`calm`
      *  without 8), its pull failed a moment ago (an answer would count for nothing), or it has had its question in this run of
      *  failures and has not answered since ([askedAgain]: one second question, not one for every test) — and everything goes on
-     *  as it did until 4.0.1.
+     *  as it did until 4.0.1. The callers leave it out while the first pass runs and in the scout's step.
      *
      *  What the bytes are and are not: everything the tunnel handed back (backNow) — not only what came through this line. So
      *  a line that is really dead is asked again too, while Iranian sites or old connections on another line still feed the
@@ -1588,6 +1596,7 @@ class EthaAuto(
         if (header != null) {
             // the network: gone by the service's word, else as the system says at this moment (null where it cannot say: the key is left out)
             val net = if (netGone) false else EthaNetwork.underlying(service)
+            beat(mono())                                          // 4.0.2: the fetch that carries this report asks whether the tunnel is up
             // 4.0.2: with what the two rules did since this engine started — totals, so that the box may take the last of each start
             MmkvManager.encodeSettings(AppConfig.PREF_ETHA_LINE_REPORT, EthaReport.withPhone(EthaReport.withCalm(header, calmK, calmSince), net, phoneState()))
             synchronized(probedSinceReport) { probedSinceReport.clear() }
@@ -1688,6 +1697,7 @@ class EthaAuto(
      *  brought no other lines has every line measured once more (confirmLocked, at the next tick). */
     private fun searchFetch(search: Boolean = true) {
         if (stopped || !fetching.compareAndSet(false, true)) return
+        beat(mono())                                              // 4.0.2: this fetch says whether the tunnel is up — by a beat of this moment
         val started = mono()
         val episode = if (search) synchronized(searchFetches) { searchFetches.started(started, policy) } else 0
         if (search) lastSearchFetchAt = started
@@ -1769,11 +1779,13 @@ class EthaAuto(
      *  the report's `on` (EthaReport.tunnelUp): the app's own active network is never the VPN — its package is left out of the
      *  tunnel — so the question cannot be asked of the system from there. The awake clock, because a phone asleep does not
      *  tick: by the wall clock a fetch in the second a phone wakes found an old beat and said the VPN was off; this clock
-     *  stands still together with the engine. */
+     *  stands still together with the engine. With it the boot's number (EthaNetwork.bootCount): the awake clock begins again
+     *  at a reboot, and an old beat would read as fresh once it had caught up. Written by the tick — and whenever the engine
+     *  writes a report or asks for a fetch: one step of a failover can hold the tick for longer than a beat is believed. */
     private fun beat(now: Long) {
         if (stopped) return
         lastBeatAt = now
-        try { MmkvManager.encodeSettings(AppConfig.PREF_ETHA_TUNNEL_BEAT, SystemClock.uptimeMillis().toString()) } catch (_: Exception) { }
+        try { MmkvManager.encodeSettings(AppConfig.PREF_ETHA_TUNNEL_BEAT, EthaReport.beat(boot, SystemClock.uptimeMillis())) } catch (_: Exception) { }
     }
 
     private fun nameOf(guid: String) = remarks[guid] ?: guid

@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
+import android.provider.Settings
 import android.telephony.TelephonyManager
 import com.v2ray.ang.AppConfig
 
@@ -33,11 +34,18 @@ object EthaNetwork {
      *  in the service's alike. Until 4.0.1 this asked the system whether the app's ACTIVE network is a VPN: it never is — the
      *  app's own package is left out of the tunnel (CoreVpnService) — and every Android report said `on=0`. (A profile Auto does
      *  not run for — no subscription of ours — writes no beat and sends no report either.) */
-    @Suppress("UNUSED_PARAMETER")
     fun vpnUp(context: Context): Boolean = try {
-        EthaReport.tunnelUp(MmkvManager.decodeSettingsString(AppConfig.PREF_ETHA_TUNNEL_BEAT), SystemClock.uptimeMillis())
+        EthaReport.tunnelUp(MmkvManager.decodeSettingsString(AppConfig.PREF_ETHA_TUNNEL_BEAT), bootCount(context), SystemClock.uptimeMillis())
     } catch (_: Exception) {
         false
+    }
+
+    /** How many times this phone has booted (4.0.2, for the tunnel's beat: its awake clock begins again at every boot). 0 where
+     *  the system does not say — then the beat is told by its clock alone, as it would be without this. */
+    fun bootCount(context: Context): Int = try {
+        Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+    } catch (_: Exception) {
+        0
     }
 
     /** Whether the phone has a network of its own under the tunnel at this moment (3.1.1, for the report's `net`): any network

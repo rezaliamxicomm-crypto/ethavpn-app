@@ -73,15 +73,23 @@ object EthaReport {
     /** A beat this old still says "up": the engine writes one every twenty seconds while it ticks (4.0.2). */
     const val BEAT_FRESH_MS = 90_000L
 
-    /** Pure (4.0.2): is the tunnel up, by its own word? [beat]: the stored text — the awake clock's reading, in ms, when the
-     *  tunnel's engine last ticked, "" once it stopped (AppConfig.PREF_ETHA_TUNNEL_BEAT); [nowAwakeMs]: that clock now
-     *  (SystemClock.uptimeMillis: one clock for both of the app's processes, begun again at a reboot, standing still while the
-     *  phone sleeps). The report's `on` was read from the app's active network until 4.0.1, which is never the VPN: the app's
-     *  own package is left out of the tunnel, so every Android report said 0. A beat from before a reboot reads as from the
-     *  future: not up. A tunnel whose process was killed without a word goes on reading "up" for BEAT_FRESH_MS of awake time. */
-    fun tunnelUp(beat: String?, nowAwakeMs: Long): Boolean {
-        val at = beat?.trim()?.toLongOrNull() ?: return false
-        return nowAwakeMs - at in 0L..BEAT_FRESH_MS
+    /** Pure (4.0.2): the tunnel's beat as it is stored — "<boot>:<awake ms>": the boot's number (EthaNetwork.bootCount; 0
+     *  where the system does not say) and the awake clock's reading (SystemClock.uptimeMillis) when the engine last ticked. */
+    fun beat(boot: Int, awakeMs: Long): String = "$boot:$awakeMs"
+
+    /** Pure (4.0.2): is the tunnel up, by its own word? [beat]: the stored text (above), "" once the engine stopped
+     *  (AppConfig.PREF_ETHA_TUNNEL_BEAT); [boot] and [nowAwakeMs]: the same two readings now — one clock and one number for
+     *  both of the app's processes. Up: the same boot, and a beat at most BEAT_FRESH_MS of awake time old. The awake clock
+     *  stands still while the phone sleeps, as the engine does: a beat is as fresh in the second the phone wakes as it was
+     *  when it fell asleep. The report's `on` was read from the app's active network until 4.0.1, which is never the VPN: the
+     *  app's own package is left out of the tunnel, so every Android report said 0. A tunnel whose process was killed without
+     *  a word goes on reading "up" for BEAT_FRESH_MS of awake time. */
+    fun tunnelUp(beat: String?, boot: Int, nowAwakeMs: Long): Boolean {
+        val parts = beat?.trim()?.split(':') ?: return false
+        if (parts.size != 2) return false
+        val b = parts[0].toIntOrNull() ?: return false
+        val at = parts[1].toLongOrNull() ?: return false
+        return b == boot && nowAwakeMs - at in 0L..BEAT_FRESH_MS
     }
 
     /** The report with what 4.0.2's two rules did since the tunnel's engine started — `;k=<asked>/<stayed>/<answering>/<since>`:

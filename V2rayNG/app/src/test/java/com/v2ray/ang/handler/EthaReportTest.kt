@@ -133,16 +133,24 @@ class EthaReportTest {
     @Test
     fun theTunnelSaysByItsOwnBeatThatItIsUp() {
         val now = 5_400_000L                                                                     // the awake clock, ms: an hour and a half awake since the boot
-        assertTrue(EthaReport.tunnelUp(now.toString(), now))
-        assertTrue(EthaReport.tunnelUp((now - 20_000).toString(), now))                          // the engine beats every twenty seconds
-        assertTrue(EthaReport.tunnelUp((now - EthaReport.BEAT_FRESH_MS).toString(), now))
-        assertFalse(EthaReport.tunnelUp((now - EthaReport.BEAT_FRESH_MS - 1).toString(), now))   // no tick for ninety awake seconds: not up
+        val boot = 37                                                                            // …of the phone's 37th boot
+        fun beat(at: Long, b: Int = boot) = EthaReport.beat(b, at)
+        assertEquals("37:5400000", beat(now))
+        assertTrue(EthaReport.tunnelUp(beat(now), boot, now))
+        assertTrue(EthaReport.tunnelUp(beat(now - 20_000), boot, now))                           // the engine beats every twenty seconds
+        assertTrue(EthaReport.tunnelUp(beat(now - EthaReport.BEAT_FRESH_MS), boot, now))
+        assertFalse(EthaReport.tunnelUp(beat(now - EthaReport.BEAT_FRESH_MS - 1), boot, now))    // no tick for ninety awake seconds: not up
         // a phone asleep does not tick, and its awake clock stands still: the beat of the second it fell asleep is as fresh in the
         // second it wakes, hours later by the wall clock — the reading this test cannot make, and the reason for that clock
-        assertFalse(EthaReport.tunnelUp("", now))                                                // it stopped and took its beat back
-        assertFalse(EthaReport.tunnelUp(null, now))
-        assertFalse(EthaReport.tunnelUp("soon", now))
-        assertFalse(EthaReport.tunnelUp((now + 1).toString(), now))                              // a beat from before a reboot reads as from the future: not up
+        assertFalse(EthaReport.tunnelUp("", boot, now))                                          // it stopped and took its beat back
+        assertFalse(EthaReport.tunnelUp(null, boot, now))
+        assertFalse(EthaReport.tunnelUp("soon", boot, now))
+        assertFalse(EthaReport.tunnelUp("5400000", boot, now))                                   // a beat without its boot says nothing
+        assertFalse(EthaReport.tunnelUp(beat(now + 1), boot, now))                               // from the future: not up
+        // a reboot: the awake clock begins again, and an old beat must not read as fresh once that clock has caught up with it
+        assertFalse(EthaReport.tunnelUp(beat(now - 5_000, b = 36), boot, now))
+        // a phone whose system does not say its boots: 0 on both sides, the clock alone decides
+        assertTrue(EthaReport.tunnelUp(beat(now - 5_000, b = 0), 0, now))
         assertEquals(90_000L, EthaReport.BEAT_FRESH_MS)
     }
 
